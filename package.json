@@ -1,6 +1,7 @@
 {
-  "name": "mylink",
+  "name": "my-link-hy",
   "version": "0.1.0",
+  "description": "한양대학교 '아이디어를 현실로 - 바이브 코딩' 마이링크(My Link) 프로젝트",
   "private": true,
   "scripts": {
     "dev": "next dev",
