@@ -1,0 +1,422 @@
+/* Surface Card (radius-3xl 24px, flat white on grey-100) */
+.surfaceCard {
+  background-color: var(--white);
+  border-radius: var(--radius-3xl);
+  padding: 24px 0 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* List Header */
+.listHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px 8px;
+}
+
+.listHeaderTitle {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--grey-900);
+}
+
+.headerCaption {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue-500);
+  font-variant-numeric: tabular-nums;
+}
+
+.textButton {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--blue-500);
+  padding: 4px 8px;
+  border-radius: var(--radius-s);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.textButton:hover {
+  background-color: var(--blue-50);
+}
+
+/* Search Field (48px height, radius-m 12px, grey-100 resting -> white + 1.5px blue-500 focus) */
+.searchFieldWrap {
+  padding: 0 24px 8px;
+}
+
+.searchField {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 14px;
+  color: var(--grey-500);
+  pointer-events: none;
+}
+
+.searchInput {
+  width: 100%;
+  height: 48px;
+  padding: 0 16px 0 42px;
+  background-color: var(--grey-100);
+  color: var(--grey-900);
+  border: 1px solid var(--grey-200);
+  border-radius: var(--radius-m);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  transition:
+    background-color var(--dur-base) var(--ease),
+    border-color var(--dur-base) var(--ease);
+}
+
+.searchInput::placeholder {
+  color: var(--fg-quaternary);
+}
+
+.searchInput:focus {
+  outline: none;
+  background-color: var(--white);
+  border: 1.5px solid var(--blue-500);
+}
+
+/* ListRow (14x24 padding, 14px gap, 44px avatar radius-l 14px) */
+.listRowGroup {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.listRow {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 14px 24px;
+  text-align: left;
+  position: relative;
+  border-radius: var(--radius-xl);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.listRow:hover {
+  background-color: var(--grey-50);
+}
+
+.listRow:active {
+  background-color: var(--grey-100);
+}
+
+.rowAvatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--radius-l);
+  background-color: var(--blue-50);
+  color: var(--blue-500);
+}
+
+.rowTextStack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.rowTitle {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  color: var(--grey-900);
+}
+
+.rowSubtitle {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--grey-700);
+  word-break: keep-all;
+}
+
+.rowRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.brandBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background-color: var(--blue-50);
+  color: var(--blue-500);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rowChevron {
+  color: var(--grey-400);
+}
+
+.emptyList {
+  padding: 28px 24px;
+  text-align: center;
+  font-size: 15px;
+  color: var(--grey-600);
+}
+
+/* Segmented Control */
+.segmentedControl {
+  margin: 0 24px 12px;
+  padding: 4px;
+  background-color: var(--grey-100);
+  border-radius: var(--radius-l);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.segmentBtn {
+  height: 38px;
+  padding: 0 8px;
+  border-radius: var(--radius-m);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--grey-700);
+  transition:
+    background-color var(--dur-base) var(--ease),
+    color var(--dur-base) var(--ease),
+    box-shadow var(--dur-base) var(--ease);
+}
+
+.segmentBtnActive {
+  background-color: var(--white);
+  color: var(--grey-900);
+  box-shadow: var(--shadow-1);
+}
+
+.segmentDetailCard {
+  margin: 0 24px 12px;
+  padding: 20px;
+  background-color: var(--grey-50);
+  border: 1px solid var(--grey-200);
+  border-radius: var(--radius-xl);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.segmentDetailTitle {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  color: var(--grey-900);
+  word-break: keep-all;
+}
+
+.segmentDetailBody {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+  color: var(--grey-700);
+  word-break: keep-all;
+}
+
+/* TDS Dialog (radius-2xl 20px, 24px padding, shadow-3, bg-overlay scrim) */
+.tdsDialog {
+  margin: auto;
+  width: min(92vw, 390px);
+  padding: 24px;
+  background-color: var(--white);
+  color: var(--grey-900);
+  border: none;
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-3);
+}
+
+.tdsDialog::backdrop {
+  background-color: var(--bg-overlay);
+}
+
+.dialogHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.dialogTitle {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--grey-900);
+}
+
+.iconBtn {
+  width: 40px;
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--grey-600);
+  border-radius: var(--radius-full);
+}
+
+.iconBtn:hover {
+  background-color: var(--grey-100);
+}
+
+.dialogBody {
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--grey-700);
+  margin-bottom: 16px;
+  word-break: keep-all;
+}
+
+.emailCopyRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background-color: var(--grey-100);
+  border-radius: var(--radius-m);
+  margin-bottom: 16px;
+}
+
+.emailText {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--grey-900);
+  overflow-wrap: anywhere;
+}
+
+.btnSmallSecondary {
+  flex-shrink: 0;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background-color: var(--white);
+  border: 1px solid var(--grey-200);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--grey-800);
+}
+
+.btnSmallSecondary:active {
+  background-color: var(--grey-200);
+}
+
+.dialogAlert {
+  padding: 12px 14px;
+  background-color: var(--blue-50);
+  color: var(--grey-800);
+  border-radius: var(--radius-m);
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 16px;
+  word-break: keep-all;
+}
+
+.dialogStack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.btnLargePrimary,
+.btnLargeSecondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 48px;
+  border-radius: var(--radius-l);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  position: relative;
+  overflow: hidden;
+  transition: transform var(--dur-fast) var(--ease);
+}
+
+.btnLargePrimary {
+  background-color: var(--blue-500);
+  color: var(--white);
+}
+
+.btnLargeSecondary {
+  background-color: var(--grey-100);
+  color: var(--grey-900);
+}
+
+.btnLargePrimary:active::after,
+.btnLargeSecondary:active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--press-overlay);
+}
+
+/* TDS Toast */
+.toastContainer {
+  position: fixed;
+  left: 50%;
+  bottom: 92px;
+  transform: translateX(-50%);
+  z-index: 50;
+  pointer-events: none;
+}
+
+.tdsToast {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  background-color: var(--grey-900);
+  color: var(--white);
+  border-radius: var(--radius-l);
+  box-shadow: var(--shadow-toast);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.toastCheckCircle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background-color: var(--green-500);
+  color: var(--white);
+}
+
+@media (max-width: 480px) {
+  .segmentedControl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
