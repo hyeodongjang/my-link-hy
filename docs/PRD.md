@@ -1,9 +1,9 @@
 # 마이링크 (MyLink) PRD — 제품 요구사항 정의서
 
-- **문서 버전**: v1.8
+- **문서 버전**: v2.0
 - **작성일**: 2026-12-02
 - **대상 프로젝트**: `my-link-hy` (`mylink`)
-- **기술 스택**: Next.js 16 (App Router), React 19, TypeScript, CSS Modules, **Zustand (`persist` 미들웨어 기반 전역 상태 관리)**, **Mock 데이터 + LocalStorage (클라이언트 전용 데모)**, Vercel
+- **기술 스택**: Next.js 16 (App Router), React 19, TypeScript, **Tailwind CSS v4**, **`shadcn/ui` (`design.md` TDS 커스터마이징)**, **LocalStorage API (Mock Data Fallback)**, Vercel
 - **현재 시연 목표 (Step 1)**: 대시보드·인증·통계 기능은 제외하고, **LocalStorage 기반 공개 프로필 페이지(`/` 및 `/@username`)만 우선 구현**
 
 ---
@@ -15,7 +15,7 @@
 
 ### 1.2 핵심 가치 및 디자인 방향
 - **간편한 온보딩**: 소셜 로그인 및 이메일 로그인을 통해 1분 이내에 `@username`을 선점하고 프로필을 공개할 수 있습니다.
-- **토스(Toss) 스타일의 정제된 UI**: 프로젝트에 정의된 `design.md`(TDS 기반 컬러·타이포그래피·라이트/다크 팔레트, Pretendard 폰트)를 기본 디자인 언어로 채택하여, 과도한 커스터마이징 없이도 완성도 높은 프로필 페이지를 제공합니다.
+- **shadcn/ui 기반 토스(Toss) 스타일 디자인 시스템**: `shadcn/ui`와 Tailwind CSS v4를 UI 컴포넌트 및 스타일링 기반으로 채택하고, 프로젝트의 `design.md`에 정의된 토스 디자인 시스템(TDS 기반 OKLCH 컬러·타이포그래피·라이트/다크 팔레트·Radius·Elevation·모션·Pretendard 폰트)에 맞춰 테마 토큰과 컴포넌트를 커스터마이징하여 일관되고 완성도 높은 프로필 페이지와 대시보드 UI를 구축합니다.
 - **실시간 편집 경험**: 데스크톱 분할 화면(좌측 편집기 + 우측 실시간 모바일 프리뷰)을 통해 수정 사항을 즉시 확인하며 페이지를 구성할 수 있습니다.
 - **데이터 기반 인사이트**: 프로필 조회수, 링크별 클릭수, 일별/시간대별 추이, 유입 경로(리퍼러) 통계를 제공합니다.
 
@@ -112,9 +112,18 @@
 2. **[필수] 소셜 미디어 아이콘 바**
    - 상단(프로필 하단) 또는 페이지 하단에 배치되는 원형/심플 아이콘 행.
    - 지원 채널: Instagram, YouTube, X(Twitter), GitHub, LinkedIn, Threads, 블로그/웹사이트 등.
-3. **[필수] 링크 리스트**
+3. **[필수] 링크 리스트 및 검색/필터**
    - 활성화된(`is_active = true`) 링크만 정렬 순서(`position`)대로 노출.
-   - 각 링크 카드: 링크 제목(필수), URL 클릭 시 새 탭(`target="_blank" rel="noopener noreferrer"`) 이동 및 클릭 이벤트 로깅, 썸네일/아이콘·부제목(선택).
+   - **링크 검색 및 카테고리 필터**: 검색창 입력값(제목/부제목/배지)과 상단 카테고리 칩(`전체`, `개발`, `프로젝트`, `연락`)으로 실시간 필터링.
+   - **카테고리 섹션 그룹핑 및 탭별 헤더 노출 조건**:
+     - `전체` 탭 선택 시: `개발` → `프로젝트` → `연락` 순서로 카테고리별 섹션 머리말을 두고 링크 카드를 그룹핑해 한 화면에 나열. 각 섹션 머리말 좌측에는 카테고리 성격에 맞는 `lucide-react` 아이콘(`개발`: `Code2`, `프로젝트`: `FolderKanban`, `연락`: `Mail`) + 카테고리명 텍스트를, 우측에는 해당 카테고리 링크 개수를 나타내는 둥근 뱃지를 배치.
+     - 특정 카테고리 탭(`개발`, `프로젝트`, `연락` 중 하나) 선택 시: 상단 탭에서 카테고리가 이미 선택되었으므로 섹션 머리말을 숨기고 선택된 카테고리의 링크 카드만 필터링하여 노출.
+   - **검색 시 섹션 필터링 및 빈 상태(Empty State) 처리**:
+     - `전체` 탭에서 검색 시 검색 결과가 1개 이상 있는 카테고리 섹션(머리말 포함)만 노출하고, 결과가 0개인 카테고리 섹션은 숨김.
+     - 특정 탭에서 검색 시 섹션 머리말 없이 해당 카테고리 내 검색 결과만 노출.
+     - 모든 카테고리(또는 선택된 탭)에서 검색 결과가 0개일 경우 빈 상태 안내 문구(`검색어와 일치하는 링크를 찾지 못했어요.`)를 표시.
+   - **검색창 UI 정렬**: 좌측 돋보기 아이콘(`left-3.5`, `top-1/2 -translate-y-1/2`)과 입력 텍스트/placeholder가 겹치지 않도록 `Input`에 충분한 좌측 패딩(`pl-10!`)을 적용.
+   - **각 링크 카드 및 우측 뱃지형 단독 아이콘 버튼**: 링크 제목(필수), URL 클릭 시 새 탭(`target="_blank" rel="noopener noreferrer"`) 이동 및 클릭 이벤트 로깅, 썸네일/아이콘·부제목/설명글(선택, 공백 포함 최대 34자 제한). 설명글은 1줄 말줄임(`truncate`) 대신 `line-clamp-2`와 `break-keep`을 적용해 `320px` 모바일 스몰 화면에서도 최대 2줄까지 자연스럽게 노출. 카드 우측에는 기존 단순 화살표(`↗`, `>`) 대신 토스 스타일의 둥근 뱃지형 아이콘 버튼을 배치하며, 내부에 텍스트나 보조 화살표 없이 링크 성격에 맞는 `lucide-react` 아이콘 1개만 단독 표시(이메일 복사/문의 액션: `Copy`, 외부 URL 이동: `ExternalLink`, 내부 상세/문서 이동: `ChevronRight`).
 4. **[선택] 빠른 연락 액션 버튼 (Email / Contact Modal)**
    - 기존 `EmailModalTrigger` 패턴을 확장한 빠른 연락 버튼.
    - 클릭 시 모달이 열리며 이메일 주소 원클릭 복사, `mailto:` 바로가기, 또는 간단한 안내 문구를 표시합니다.
@@ -134,8 +143,8 @@
    - **모바일/태블릿 (`< 1024px`)**: 편집 화면과 '미리보기' 플로팅 버튼/탭 전환 방식 제공.
    - 편집 내용은 낙관적 UI 업데이트(Optimistic Update)로 프리뷰에 즉시 반영되며, 저장 상태를 표시합니다.
 2. **[필수] 기본 URL 링크 CRUD**
-   - **추가**: URL 입력(형식 검증 `http://` / `https://`) 및 제목 입력.
-   - **수정**: 제목, URL 수정 (썸네일/아이콘 설정은 `[선택]`).
+   - **추가**: URL 입력(형식 검증 `http://` / `https://`) 및 제목 입력, 설명글 입력(`maxLength={34}` 제한 및 `{description.length} / 34자` 글자 수 안내).
+   - **수정**: 제목, URL, 설명글(`maxLength={34}`) 수정 (썸네일/아이콘 설정은 `[선택]`).
    - **활성화 토글**: 링크 삭제 없이 공개 페이지 노출 여부(`is_active`)만 ON/OFF.
    - **순서 변경**: 드래그 앤 드롭(Drag & Drop)으로 순서 변경 (모바일 터치 및 키보드 접근성 지원; 위/아래 이동 버튼 보조 제공).
    - **삭제**: 확인 모달 후 삭제.
@@ -186,17 +195,35 @@
   - 공개 프로필 페이지(`/@username`)는 경량 클라이언트 렌더링으로 빠른 인터랙션을 제공합니다.
   - 클릭 트래킹은 `localStorage` 이벤트 배열에 즉시 기록하되 사용자 링크 이동을 지연시키지 않습니다.
   - 브라우저 `localStorage` 용량 한계(약 5MB)를 고려해 이미지 업로드 시 클라이언트 사이드 리사이징/압축을 적용하고, 대시보드 설정에 **데모 데이터 초기화(Reset)** 기능을 제공합니다.
-- **전역 상태 관리 및 아키텍처**:
-  - **Zustand** 스토어(`useAuthStore`, `useMyLinkStore`, `useToastStore` 등)와 `persist` 미들웨어를 사용해 세션, 편집 중 프로필/링크 데이터(에디터 ↔ 실시간 프리뷰 동기화), 토스트 알림 상태를 관리합니다.
-  - selector 기반 구독으로 에디터 편집 시 불필요한 리렌더링을 최소화하고, Next.js App Router 환경에서 SSR Hydration 불일치를 방지하기 위해 클라이언트 마운트(`hasHydrated` 체크 등) 이후 `localStorage` 상태를 반영합니다.
+- **상태 관리 및 아키텍처**:
+  - React 클라이언트 상태와 `src/lib/mylinkStorage.ts` 기반 `localStorage` 동기화를 통해 프로필/링크 데이터를 관리하며, Next.js App Router 환경에서 SSR Hydration 불일치를 방지하기 위해 클라이언트 마운트 이후 `localStorage` 상태를 반영합니다.
   - 모든 데이터 읽기/쓰기는 스토리지 어댑터(Repository 패턴)로 추상화하여, 추후 Supabase/Firebase 등 실제 백엔드로 최소 수정만으로 전환할 수 있도록 설계합니다.
   - `/dashboard/*` 경로는 클라이언트 가드를 통해 로그인 세션이 없으면 `/login`으로 리다이렉트합니다.
   - 외부 URL 입력 시 `javascript:`, `data:` 스킴을 차단하고 `http://`, `https://`만 허용하여 XSS를 방지합니다.
+- **디자인 시스템 및 UI 아키텍처**:
+  - `shadcn/ui`(`components.json`, `src/components/ui/*`, `src/lib/utils.ts`)를 기본 컴포넌트 아키텍처로 사용하고, Tailwind CSS v4(`src/app/globals.css`)의 CSS 변수 및 테마 토큰을 `design.md`의 토스 디자인 시스템(TDS) 스펙(브랜드 블루 `#3182F6`, 쿨그레이 스케일, 라이트/다크 팔레트, Radius, Elevation, 모션 커브, Pretendard 폰트)에 맞게 커스터마이징합니다.
+  - Button, Card, Dialog, Input, Switch, Badge, Toast 등 공통 UI 프리미티브는 `shadcn/ui` 컴포넌트를 기반으로 `design.md`의 인터랙션·여백·시각적 계층 규칙을 반영해 확장·재사용합니다.
+  - **Tailwind CSS v4 캐스케이드 레이어(`@layer`) 규칙 준수**: `src/app/globals.css`에서 `html`, `body`, `a`, `:focus-visible`, `button:not(:disabled)` 등 전역 기본 스타일은 반드시 `@layer base` 내부에만 선언합니다. `@layer` 바깥에 전역 리셋(`* { padding: 0; margin: 0; }`, `button { background: none; border: none; }`, `button, input { color: inherit; }`)이나 수동 `.sr-only`를 두면 Tailwind `@layer utilities` 및 `shadcn/ui` 스타일(Badge/Button/Card 여백, 버튼 배경·테두리, `Link`/`a` 글자색·호버, `outline-none` 포커스 링)을 덮어쓰므로 사용하지 않고 Tailwind v4 Preflight 및 내장 유틸리티에 위임합니다.
+  - `src/lib/utils.ts`의 `cn` 유틸리티(`cn` 패키지 기반)와 Tailwind CSS v4 조합 시 `Input` 기본 `px-3.5`(`padding-inline`)가 `pl-*`(`padding-left`)를 덮어쓰지 않도록 아이콘이 포함된 검색 입력창에는 `pl-10!` 등 명시적 우선순위를 적용해 아이콘과 텍스트 겹침을 방지합니다.
 - **반응형 및 접근성**: 모바일 뷰포트(360px~)부터 데스크톱(1440px+)까지 대응하며, 키보드 포커스 및 `aria-label` 등 기본 웹 접근성을 준수합니다.
 
 ---
 
-## 5. 데이터 모델 (Mock 데이터 & LocalStorage 스키마)
+## 5. 데이터 모델 및 관리 (LocalStorage API & Mock Data Fallback)
+
+### 5.1 LocalStorage API (Mock Data Fallback) 구현 요구사항
+1. **기본 데이터(Mock Data) 파일 생성 및 활용**
+   - 사용자가 처음 접속했을 때 보여줄 기본 프로필 정보(이름, 소개글 등)와 예시 링크 목록이 담긴 Mock Data 파일(`src/data/links.json`, `src/data/mockLinksApi.ts`)을 사용합니다.
+   - 클라이언트 `localStorage` 초기 시드(Fallback)뿐만 아니라 백엔드 Mock API(`GET /api/links`)에서도 동일한 더미 데이터를 표준 응답 포맷으로 제공합니다.
+2. **LocalStorage 연동 및 Fallback 처리**
+   - 브라우저의 `localStorage`에서 저장된 사용자 데이터를 먼저 불러오도록 구현합니다.
+   - 만약 `localStorage`에 저장된 데이터가 없거나 비어 있는 초기 상태라면(Fallback), 생성된 Mock Data를 기본값으로 불러와서 `localStorage`에 저장하고 화면에 표시합니다.
+3. **데이터 유지 및 초기화 기능**
+   - 사용자가 링크나 프로필을 추가·수정·삭제할 때마다 변경된 내용이 `localStorage`에 즉시 저장되어 새로고침해도 유지되도록 합니다.
+   - Next.js 환경에서 서버와 클라이언트 화면이 충돌하지 않도록(Hydration 오류 방지: 클라이언트 마운트 후 로드 및 `hasHydrated` 상태 체크 등) 안전하게 처리합니다.
+   - 테스트 편의성을 위해 언제든 기본 Mock Data 상태로 되돌릴 수 있는 **'초기화' 함수(또는 버튼)**를 함께 제공합니다.
+
+### 5.2 LocalStorage 스키마
 
 초기 앱 실행 시 `localStorage`가 비어 있으면 **기본 Mock 시드 데이터**(예: 샘플 크리에이터 프로필, 샘플 링크, 최근 30일치 가상 통계 이벤트)를 자동 주입하여 빈 화면 없이 즉시 체험할 수 있게 합니다.
 
@@ -208,6 +235,18 @@
 | `mylink_social_links` | `SocialLinkItem[]` | 소셜 아이콘 목록 (`id`, `userId`, `platform`, `url`, `position`, `isActive`) |
 | `mylink_analytics_events` | `AnalyticsEvent[]` | 조회/클릭 이벤트 로그 (`id`, `profileId`, `linkId`, `eventType`, `referrer`, `createdAt`) |
 
+### 5.3 링크 목록 더미 데이터 및 백엔드 Mock API 명세
+
+링크 목록의 초기 시드 데이터 및 백엔드 연동 테스트를 위해 아래 파일과 Mock API를 사용합니다.
+
+- **JSON 더미 데이터 (`src/data/links.json`)**:
+  - `dev`, `project`, `contact` 카테고리로 구성된 총 10개 링크 항목(`isActive: true` 9개, `isActive: false` 1개).
+  - UI 렌더링 필드(`id`, `title`, `subtitle`, `href`, `badge`, `category`, `iconType`, `external`, `emailAddress`)와 정렬·상태·통계 필드(`order`, `isActive`, `clickCount`, `createdAt`, `updatedAt`)를 포함하며, 기존 `TossLinkItem` 인터페이스와 호환됩니다.
+- **Mock API 데이터 헬퍼 (`src/data/mockLinksApi.ts`)**:
+  - `MOCK_LINKS` 및 `getMockLinksResponse({ category, q, includeInactive })`를 제공하여 `{ success, data, meta }` 형태의 표준 백엔드 응답 객체를 생성합니다.
+- **Mock API 엔드포인트 (`GET /api/links`, `src/app/api/links/route.ts`)**:
+  - 쿼리 파라미터 `category`(`dev` | `project` | `contact`), `q`(검색어), `includeInactive=true`를 지원하며, `localStorage` Fallback 또는 API 기반 링크 목록 조회 시 동일 데이터 소스로 사용합니다.
+
 ---
 
 ## 6. 단계별 개발 로드맵 (Milestones)
@@ -217,12 +256,17 @@
 ### Step 1: LocalStorage 기반 프로필 페이지 (현재 구현 대상)
 - **제외 범위**: 관리자 대시보드(`/dashboard`), 통계/분석(`/dashboard/analytics`), 로그인/회원가입(`/login`, `/onboarding`) UI는 포함하지 않음.
 - **포함 범위**:
-  - Zustand(`persist` 미들웨어) + `localStorage` 스토리지 어댑터 및 초기 Mock 시드 데이터(샘플 프로필, 링크, 소셜 아이콘) 구성.
-  - SSR Hydration 불일치 방지(`hasHydrated` 체크) 처리.
+  - **LocalStorage API (Mock Data Fallback) 구성**:
+    - 기본 프로필(이름, 소개글)과 예시 링크 목록 1개 이상이 담긴 Mock Data 파일 생성.
+    - `localStorage` 우선 조회 및 데이터 미존재/빈 상태 시 Mock Data Fallback 저장·렌더링.
+    - 링크/프로필 추가·수정·삭제 시 `localStorage` 즉시 동기화 및 기본 Mock Data로 되돌리는 초기화 함수(또는 버튼) 제공.
+    - Next.js SSR Hydration 불일치 방지(`hasHydrated` 체크 및 클라이언트 안전 로드) 처리.
+  - `shadcn/ui` + Tailwind CSS v4 기반 `design.md` 토스 디자인 시스템(TDS) 테마 토큰 및 공통 UI 컴포넌트 커스터마이징 적용(`src/app/globals.css` 전역 기본 스타일을 `@layer base`로 구조화하여 Tailwind 유틸리티 및 `shadcn/ui` 스타일과 충돌 없이 동작).
   - 공개 프로필 페이지(`/` 및 `/@username`) 구현:
-    - 프로필 헤더(아바타, 닉네임, `@username` 배지, 한 줄 소개)
+    - 프로필 헤더(아바타, 닉네임 — 기본 시드 닉네임 `장현동`, `@username` 배지, 한 줄 소개)
     - 소셜 미디어 아이콘 바
-    - 활성화된(`isActive = true`) URL 링크 리스트 (정렬 순서 반영, 외부 URL 안전 검증)
+    - 링크 검색창(좌측 돋보기 아이콘 수직 중앙 정렬 및 `pl-10!` 좌측 패딩으로 텍스트 겹침 방지) 및 카테고리 필터 칩(`전체`, `개발`, `프로젝트`, `연락`)
+    - 활성화된(`isActive = true`) URL 링크 리스트 (`전체` 탭에서 `개발`→`프로젝트`→`연락` 섹션 머리말 그룹핑·개수 뱃지, 특정 탭에서 머리말 숨김, 검색 시 0건 섹션 숨김 및 빈 상태 처리, 카드 우측 둥근 뱃지형 단독 아이콘 버튼 `Copy`/`ExternalLink`/`ChevronRight` 적용, 외부 URL 안전 검증)
     - 빠른 연락 액션 모달 (`EmailModalTrigger` 패턴 활용)
     - 원클릭 프로필 URL 복사 버튼 & 토스트 알림
     - 프리셋 테마(토스 라이트/다크, 포인트 컬러) 적용

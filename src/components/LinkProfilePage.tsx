@@ -1,0 +1,454 @@
+"use client";
+
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from "react";
+import Link from "next/link";
+import {
+  Code2,
+  FolderKanban,
+  Mail,
+  Moon,
+  RotateCcw,
+  Search,
+  Share2,
+  Sun,
+} from "lucide-react";
+import { EmailModalTrigger } from "@/components/EmailModalTrigger";
+import { LinkItemCard } from "@/components/LinkItemCard";
+import { ProfileHeader } from "@/components/ProfileHeader";
+import { TdsToast } from "@/components/TdsToast";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import type { LinkCategory } from "@/data/mockLinksApi";
+import {
+  ACCENT_PRESETS,
+  CATEGORY_LABELS,
+  DEFAULT_PROFILE,
+  getMyLinkClientSnapshot,
+  getMyLinkServerSnapshot,
+  isSafeHref,
+  recordLinkClickInStorage,
+  resetMyLinkStorage,
+  subscribeMyLinkStorage,
+  updateProfileInStorage,
+  type AccentPreset,
+} from "@/lib/mylinkStorage";
+
+interface LinkProfilePageProps {
+  username?: string;
+}
+
+const emptySubscribe = () => () => {};
+
+const CATEGORY_ORDER: readonly LinkCategory[] = ["dev", "project", "contact"];
+
+const CATEGORY_ICONS: Record<LinkCategory, typeof Code2> = {
+  dev: Code2,
+  project: FolderKanban,
+  contact: Mail,
+};
+
+export function LinkProfilePage({
+  username = DEFAULT_PROFILE.username,
+}: LinkProfilePageProps) {
+  const hasHydrated = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
+  const { found: profileFound, snapshot } = useSyncExternalStore(
+    subscribeMyLinkStorage,
+    () => getMyLinkClientSnapshot(username),
+    () => getMyLinkServerSnapshot(username),
+  );
+  const [selectedCategory, setSelectedCategory] = useState<"all" | LinkCategory>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isSmallMobile, setIsSmallMobile] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 639px)");
+    const syncViewport = () => setIsSmallMobile(mediaQuery.matches);
+    syncViewport();
+    mediaQuery.addEventListener("change", syncViewport);
+    return () => mediaQuery.removeEventListener("change", syncViewport);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const { profile, links, socialLinks } = snapshot;
+  const isDark = profile.themePreset === "dark";
+
+  useEffect(() => {
+    if (!hasHydrated) return;
+    document.documentElement.classList.toggle("dark", isDark);
+  }, [hasHydrated, isDark]);
+
+  const showToast = (message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+    }, 2400);
+  };
+
+  const activeLinks = useMemo(
+    () =>
+      links
+        .filter((item) => item.isActive && isSafeHref(item.href))
+        .sort((a, b) => a.order - b.order),
+    [links],
+  );
+
+  const filteredLinks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return activeLinks.filter((item) => {
+      const matchesCategory =
+        selectedCategory === "all" || item.category === selectedCategory;
+      const matchesQuery =
+        !q ||
+        item.title.toLowerCase().includes(q) ||
+        item.subtitle.toLowerCase().includes(q) ||
+        (item.badge?.toLowerCase().includes(q) ?? false);
+      return matchesCategory && matchesQuery;
+    });
+  }, [activeLinks, selectedCategory, searchQuery]);
+
+  const groupedLinks = useMemo(() => {
+    if (selectedCategory !== "all") return [];
+    return CATEGORY_ORDER.map((category) => ({
+      category,
+      items: filteredLinks.filter((item) => item.category === category),
+    })).filter((group) => group.items.length > 0);
+  }, [filteredLinks, selectedCategory]);
+
+  const accent = ACCENT_PRESETS[profile.accentColor] ?? ACCENT_PRESETS.blue;
+  const accentVars = {
+    "--mylink-accent": isDark ? accent.dark : accent.light,
+    "--mylink-accent-weak": isDark ? accent.weakDark : accent.weakLight,
+  } as CSSProperties;
+
+  const handleToggleTheme = () => {
+    updateProfileInStorage(profile.userId, {
+      themePreset: isDark ? "light" : "dark",
+    });
+  };
+
+  const handleSelectAccent = (nextAccent: AccentPreset) => {
+    updateProfileInStorage(profile.userId, {
+      accentColor: nextAccent,
+    });
+  };
+
+  const handleCopyProfileUrl = async () => {
+    const shareUrl =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/@${profile.username}`
+        : `/@${profile.username}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      showToast("프로필 링크를 클립보드에 복사했어요");
+    } catch {
+      showToast("링크를 복사하지 못했어요. 주소창에서 복사해 주세요");
+    }
+  };
+
+  const handleLinkClick = (linkId: string) => {
+    recordLinkClickInStorage(profile.userId, linkId);
+  };
+
+  const handleResetDemo = () => {
+    resetMyLinkStorage();
+    setSelectedCategory("all");
+    setSearchQuery("");
+    showToast("기본 링크 목록으로 초기화했어요");
+  };
+
+  if (hasHydrated && !profileFound) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[var(--grey-background)] px-4 py-12">
+        <Card className="w-full max-w-[440px] p-7 text-center shadow-[var(--shadow-1)]">
+          <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-[var(--grey-100)] text-[var(--grey-600)]">
+            <Search className="size-6" strokeWidth={1.75} aria-hidden="true" />
+          </div>
+          <h1 className="text-[20px] font-bold tracking-[-0.015em] text-[var(--grey-900)]">
+            찾으시는 프로필이 없어요
+          </h1>
+          <p className="mt-2 text-[15px] leading-[1.5] text-[var(--grey-600)]">
+            입력하신 핸들(
+            <span className="font-medium">@{username.replace(/^@/, "")}</span>)에
+            해당하는 공개 페이지가 아직 없어요.
+          </p>
+          <Link
+            href="/"
+            className="mt-6 inline-flex h-[48px] w-full items-center justify-center rounded-[14px] bg-[var(--blue-500)] px-5 text-[15px] font-semibold text-white transition-opacity duration-[120ms] hover:opacity-95"
+          >
+            기본 프로필로 이동
+          </Link>
+        </Card>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={accentVars}
+      className="flex min-h-dvh flex-col bg-[var(--grey-background)] text-[var(--grey-900)] transition-colors duration-200"
+    >
+      {/* TopAppBar (56px) */}
+      <header className="sticky top-0 z-20 border-b border-[var(--grey-200)] bg-[color-mix(in_oklch,var(--white)_88%,transparent)] backdrop-blur-md">
+        <div className="mx-auto flex h-14 max-w-[1040px] items-center justify-between gap-2 px-3 sm:px-4 md:px-6">
+          <Link
+            href="/"
+            className="shrink-0 text-[16px] font-bold tracking-[-0.02em] text-[var(--grey-900)] sm:text-[18px]"
+          >
+            MyLink
+          </Link>
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={handleToggleTheme}
+              aria-label={isDark ? "라이트 모드로 전환" : "다크 모드로 전환"}
+              title={isDark ? "라이트 모드로 전환" : "다크 모드로 전환"}
+              className="size-9 shrink-0 rounded-full border-[var(--grey-200)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-100)]"
+            >
+              {isDark ? (
+                <Sun className="size-[17px]" strokeWidth={1.8} aria-hidden="true" />
+              ) : (
+                <Moon className="size-[17px]" strokeWidth={1.8} aria-hidden="true" />
+              )}
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleCopyProfileUrl}
+              className="h-9 shrink-0 gap-1 rounded-full border-[var(--grey-200)] bg-[var(--white)] px-2.5 text-[12px] font-semibold whitespace-nowrap text-[var(--grey-800)] hover:bg-[var(--grey-100)] sm:gap-1.5 sm:px-3.5 sm:text-[13px]"
+            >
+              <Share2 className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+              <span className="md:hidden">공유</span>
+              <span className="hidden md:inline">URL 복사</span>
+            </Button>
+
+            <EmailModalTrigger
+              email={profile.email}
+              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-[var(--mylink-accent)] px-2.5 text-[12px] font-semibold whitespace-nowrap text-white transition-opacity duration-[120ms] hover:opacity-92 sm:gap-1.5 sm:px-3.5 sm:text-[13px]"
+            >
+              <Mail className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+              <span className="md:hidden">문의</span>
+              <span className="hidden md:inline">문의하기</span>
+            </EmailModalTrigger>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto w-full flex-1 px-4 py-6 md:max-w-[560px] md:px-0 md:py-10 lg:max-w-[520px]">
+        <Card className="px-4 py-5 sm:p-5 md:p-7">
+          <CardContent className="p-0">
+            <ProfileHeader profile={profile} socialLinks={socialLinks} />
+
+            <hr className="my-6 border-t border-[var(--grey-200)]" />
+
+            {/* Link List Header */}
+            <div className="flex items-center justify-between">
+              <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-[var(--grey-900)]">
+                링크 목록
+              </h2>
+              <Badge variant="accent" size="md">
+                {filteredLinks.length}개
+              </Badge>
+            </div>
+
+            {/* Search Field */}
+            <search className="mt-3.5">
+              <label htmlFor="mylink-search" className="sr-only">
+                링크 검색
+              </label>
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 size-[17px] -translate-y-1/2 text-[var(--grey-500)] sm:left-3.5"
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                />
+                <Input
+                  id="mylink-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder={
+                    isSmallMobile
+                      ? "제목, 태그로 링크 검색"
+                      : "찾고 싶은 링크를 입력해 보세요"
+                  }
+                  className="pl-9! pr-3! text-[14px] sm:pl-10! sm:text-sm"
+                />
+              </div>
+            </search>
+
+            {/* Category Filter Chips */}
+            <div
+              className="mt-3 flex flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:gap-1.5"
+              role="group"
+              aria-label="링크 카테고리 필터"
+            >
+              {(Object.keys(CATEGORY_LABELS) as Array<"all" | LinkCategory>).map(
+                (cat) => {
+                  const isActive = selectedCategory === cat;
+                  return (
+                    <Button
+                      key={cat}
+                      type="button"
+                      variant={isActive ? "default" : "outline"}
+                      onClick={() => setSelectedCategory(cat)}
+                      aria-pressed={isActive}
+                      className={`h-8 shrink-0 rounded-full px-2.5 text-[13px] font-semibold whitespace-nowrap sm:px-3.5 ${
+                        isActive
+                          ? "border-transparent text-white hover:opacity-95"
+                          : "border-[var(--grey-200)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-100)]"
+                      }`}
+                      style={
+                        isActive
+                          ? { backgroundColor: "var(--mylink-accent)" }
+                          : undefined
+                      }
+                    >
+                      {CATEGORY_LABELS[cat]}
+                    </Button>
+                  );
+                },
+              )}
+            </div>
+
+            {/* Active Links List */}
+            {filteredLinks.length === 0 ? (
+              <ul className="mt-4 flex flex-col gap-2.5" aria-label="활성 링크 목록">
+                <li className="rounded-[16px] border border-dashed border-[var(--grey-200)] px-4 py-8 text-center text-[14px] text-[var(--grey-600)]">
+                  검색어와 일치하는 링크를 찾지 못했어요.
+                </li>
+              </ul>
+            ) : selectedCategory === "all" ? (
+              <div className="mt-4 flex flex-col gap-5" aria-label="카테고리별 활성 링크 목록">
+                {groupedLinks.map(({ category, items }) => {
+                  const CategoryIcon = CATEGORY_ICONS[category];
+                  return (
+                    <section key={category} aria-label={CATEGORY_LABELS[category]}>
+                      <div className="flex items-center justify-between px-1">
+                        <h3 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[var(--grey-700)]">
+                          <CategoryIcon
+                            className="size-4 text-[var(--grey-500)]"
+                            strokeWidth={1.9}
+                            aria-hidden="true"
+                          />
+                          <span>{CATEGORY_LABELS[category]}</span>
+                        </h3>
+                        <Badge variant="default" size="sm" className="rounded-full px-2">
+                          {items.length}
+                        </Badge>
+                      </div>
+                      <ul className="mt-2 flex flex-col gap-2.5">
+                        {items.map((item) => (
+                          <li key={item.id}>
+                            <LinkItemCard item={item} onSelect={handleLinkClick} />
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </div>
+            ) : (
+              <ul className="mt-4 flex flex-col gap-2.5" aria-label="활성 링크 목록">
+                {filteredLinks.map((item) => (
+                  <li key={item.id}>
+                    <LinkItemCard item={item} onSelect={handleLinkClick} />
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {/* Quick Contact CTA */}
+            {profile.showContactCta && (
+              <div className="mt-5">
+                <EmailModalTrigger
+                  email={profile.email}
+                  className="flex h-[50px] w-full items-center justify-center gap-2 rounded-[16px] bg-[var(--grey-100)] px-4 text-[15px] font-semibold text-[var(--grey-800)] transition-colors duration-[120ms] hover:bg-[var(--grey-200)]"
+                >
+                  <Mail className="size-[17px]" strokeWidth={1.9} aria-hidden="true" />
+                  <span>이메일로 빠르게 문의하기</span>
+                </EmailModalTrigger>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Footer & Theme Accent + Reset Utility */}
+        <footer className="mt-6 flex flex-col items-center gap-3 pb-6 text-center">
+          <div
+            className="flex items-center gap-2"
+            role="group"
+            aria-label="포인트 컬러 선택"
+          >
+            {(Object.keys(ACCENT_PRESETS) as AccentPreset[]).map((key) => {
+              const preset = ACCENT_PRESETS[key];
+              const isSelected = profile.accentColor === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => handleSelectAccent(key)}
+                  aria-label={`${preset.label} 포인트 컬러`}
+                  aria-pressed={isSelected}
+                  title={preset.label}
+                  className={`size-5 rounded-full transition-transform duration-[120ms] ${
+                    isSelected
+                      ? "scale-110 ring-2 ring-[var(--grey-900)] ring-offset-2 ring-offset-[var(--grey-background)]"
+                      : "opacity-80 hover:opacity-100"
+                  }`}
+                  style={{
+                    backgroundColor: isDark ? preset.dark : preset.light,
+                  }}
+                />
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-3 text-[12px] text-[var(--grey-500)]">
+            <span>© 2026 MyLink · @{profile.username}</span>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={handleResetDemo}
+              className="inline-flex items-center gap-1 font-medium text-[var(--grey-600)] underline-offset-2 hover:text-[var(--grey-900)] hover:underline"
+            >
+              <RotateCcw className="size-3" strokeWidth={1.8} aria-hidden="true" />
+              <span>기본 데이터로 초기화</span>
+            </button>
+          </div>
+        </footer>
+      </main>
+
+      <TdsToast message={toastMessage} />
+    </div>
+  );
+}
