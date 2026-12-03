@@ -198,6 +198,40 @@ export function isValidHttpUrl(rawUrl: string): boolean {
   }
 }
 
+function normalizeComparableUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.href.replace(/\/+$/, "").toLowerCase();
+  } catch {
+    return trimmed.toLowerCase();
+  }
+}
+
+/**
+ * Check whether the given title or URL already exists in the user's links.
+ */
+export function checkDuplicateLinkInStorage(
+  userId: string,
+  title: string,
+  href: string,
+): { duplicateTitle: boolean; duplicateHref: boolean } {
+  const links =
+    typeof window !== "undefined" ? ensureMemoryStore().links : getDefaultLinks();
+  const userLinks = links.filter((link) => link.userId === userId);
+  const normalizedTitle = title.trim().toLowerCase();
+  const normalizedHref = normalizeComparableUrl(href);
+
+  return {
+    duplicateTitle:
+      Boolean(normalizedTitle) &&
+      userLinks.some((link) => link.title.trim().toLowerCase() === normalizedTitle),
+    duplicateHref:
+      Boolean(normalizedHref) &&
+      userLinks.some((link) => normalizeComparableUrl(link.href) === normalizedHref),
+  };
+}
+
 /**
  * Normalize handle string from route param (e.g. "/@hanyang_dev" or "%40hanyang_dev").
  */

@@ -1,6 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Button as ButtonPrimitive } from "@base-ui/react/button";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import styles from "./Toss.module.css";
 
 interface EmailModalTriggerProps {
@@ -14,24 +24,13 @@ export function EmailModalTrigger({
   className,
   children,
 }: EmailModalTriggerProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const timerRef = useRef<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [mailtoNotice, setMailtoNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-
-    const handleBackdropClick = (e: MouseEvent) => {
-      if (e.target === dialog) {
-        dialog.close();
-      }
-    };
-
-    dialog.addEventListener("click", handleBackdropClick);
     return () => {
-      dialog.removeEventListener("click", handleBackdropClick);
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
@@ -64,17 +63,14 @@ export function EmailModalTrigger({
     }
   };
 
-  const openModal = () => {
-    setCopied(false);
-    setMailtoNotice(null);
-    dialogRef.current?.showModal();
-  };
-
-  const closeModal = () => {
-    if (timerRef.current !== null) {
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      setCopied(false);
+      setMailtoNotice(null);
+    } else if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
     }
-    dialogRef.current?.close();
+    setOpen(nextOpen);
   };
 
   const handleOpenMailApp = () => {
@@ -102,79 +98,87 @@ export function EmailModalTrigger({
 
   return (
     <>
-      <button type="button" onClick={openModal} className={className}>
-        {children}
-      </button>
-
-      <dialog
-        ref={dialogRef}
-        className={styles.tdsDialog}
-        aria-labelledby="email-dialog-title"
+      <ButtonPrimitive
+        type="button"
+        onClick={() => handleOpenChange(true)}
+        className={className}
       >
-        <div className={styles.dialogHeader}>
-          <h2 id="email-dialog-title" className={styles.dialogTitle}>
-            이메일로 문의할까요
-          </h2>
-          <button
-            type="button"
-            onClick={closeModal}
-            className={styles.iconBtn}
-            aria-label="닫기"
-          >
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              aria-hidden="true"
+        {children}
+      </ButtonPrimitive>
+
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogContent className={styles.tdsDialog}>
+          <DialogHeader className={styles.dialogHeader}>
+            <DialogTitle className={styles.dialogTitle}>
+              이메일로 문의할까요
+            </DialogTitle>
+            <DialogClose
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className={styles.iconBtn}
+                  aria-label="닫기"
+                />
+              }
             >
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
+              <svg
+                width="24"
+                height="24"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                strokeLinecap="round"
+                aria-hidden="true"
+              >
+                <path d="M18 6L6 18M6 6l12 12" />
+              </svg>
+            </DialogClose>
+          </DialogHeader>
 
-        <p className={styles.dialogBody}>
-          협업 제안이나 궁금한 점이 있다면 편하게 연락해 주세요.
-        </p>
+          <DialogDescription className={styles.dialogBody}>
+            협업 제안이나 궁금한 점이 있다면 편하게 연락해 주세요.
+          </DialogDescription>
 
-        <div className={styles.emailCopyRow}>
-          <span className={styles.emailText}>{email}</span>
-          <button
-            type="button"
-            onClick={copyToClipboard}
-            className={styles.btnSmallSecondary}
-          >
-            {copied ? "복사했어요" : "복사하기"}
-          </button>
-        </div>
+          <div className={styles.emailCopyRow}>
+            <span className={styles.emailText}>{email}</span>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={copyToClipboard}
+              className={styles.btnSmallSecondary}
+            >
+              {copied ? "복사했어요" : "복사하기"}
+            </Button>
+          </div>
 
-        {mailtoNotice && (
-          <p className={styles.dialogAlert} role="status" aria-live="polite">
-            {mailtoNotice}
-          </p>
-        )}
+          {mailtoNotice && (
+            <p className={styles.dialogAlert} role="status" aria-live="polite">
+              {mailtoNotice}
+            </p>
+          )}
 
-        <div className={styles.dialogStack}>
-          <a
-            href={gmailUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.btnLargePrimary}
-          >
-            Gmail 웹으로 보내기
-          </a>
-          <a
-            href={`mailto:${email}`}
-            onClick={handleOpenMailApp}
-            className={styles.btnLargeSecondary}
-          >
-            기본 메일 앱으로 열기
-          </a>
-        </div>
-      </dialog>
+          <div className={styles.dialogStack}>
+            <a
+              href={gmailUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.btnLargePrimary}
+            >
+              Gmail 웹으로 보내기
+            </a>
+            <a
+              href={`mailto:${email}`}
+              onClick={handleOpenMailApp}
+              className={styles.btnLargeSecondary}
+            >
+              기본 메일 앱으로 열기
+            </a>
+          </div>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

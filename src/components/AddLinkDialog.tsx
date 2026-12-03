@@ -1,14 +1,26 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { Compass, Layers, Mail, Plus, X } from "lucide-react";
+import { useForm, type FieldErrors } from "react-hook-form";
+import { z } from "zod";
 import { SocialIcon } from "@/components/SocialIcon";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { LinkCategory } from "@/data/mockLinksApi";
 import {
   CATEGORY_LABELS,
   addLinkToStorage,
+  checkDuplicateLinkInStorage,
   isValidHttpUrl,
   type StoredLinkItem,
 } from "@/lib/mylinkStorage";
@@ -46,122 +58,225 @@ interface AddLinkDialogProps {
   onAdded?: (item: StoredLinkItem) => void;
 }
 
-export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleInputRef = useRef<HTMLInputElement>(null);
+const createAddLinkSchema = (userId: string) =>
+  z
+    .object({
+      title: z.string(),
+      href: z.string(),
+      subtitle: z.string(),
+      category: z.enum(["dev", "project", "contact"]),
+      iconType: z.enum(["compass", "github", "layers", "mail"]),
+      badge: z.string(),
+    })
+    .superRefine((values, ctx) => {
+      const trimmedTitle = values.title.trim();
+      const trimmedHref = values.href.trim();
+      const trimmedBadge = values.badge.trim();
 
-  const titleId = useId();
+      const { duplicateTitle, duplicateHref } = checkDuplicateLinkInStorage(
+        userId,
+        trimmedTitle,
+        trimmedHref,
+      );
+
+      if (!trimmedTitle) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["title"],
+          message: "링크 제목을 입력해 주세요.",
+        });
+      } else if (trimmedTitle.length > 40) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["title"],
+          message: "제목은 40자 이하로 입력해 주세요.",
+        });
+      } else if (duplicateTitle) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["title"],
+          message: "이미 등록된 링크 제목이에요.",
+        });
+      }
+
+      if (!trimmedHref || !isValidHttpUrl(trimmedHref)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["href"],
+          message: "http:// 또는 https://로 시작하는 주소를 입력해 주세요.",
+        });
+      } else if (duplicateHref) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["href"],
+          message: "이미 등록된 URL이에요.",
+        });
+      }
+
+      if (trimmedBadge.length > 12) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["badge"],
+          message: "배지는 12자 이하로 입력해 주세요.",
+        });
+      }
+    });
+
+type AddLinkFormValues = z.infer<ReturnType<typeof createAddLinkSchema>>;
+
+export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
+  const [open, setOpen] = useState(false);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const urlInputRef = useRef<HTMLInputElement>(null);
+  const badgeInputRef = useRef<HTMLInputElement>(null);
+  const submitButtonRef = useRef<HTMLButtonElement>(null);
+
   const linkTitleFieldId = useId();
   const linkTitleErrorId = useId();
   const urlFieldId = useId();
   const urlHelpId = useId();
-  const urlErrorId = useId();
   const subtitleFieldId = useId();
   const subtitleCountId = useId();
   const badgeFieldId = useId();
+  const badgeErrorId = useId();
 
-  const [title, setTitle] = useState("");
-  const [href, setHref] = useState("");
-  const [subtitle, setSubtitle] = useState("");
-  const [badge, setBadge] = useState("");
-  const [category, setCategory] = useState<LinkCategory>("dev");
-  const [iconType, setIconType] = useState<IconOption>("compass");
-  const [errors, setErrors] = useState<{ title?: string; href?: string }>({});
+  const schema = useMemo(() => createAddLinkSchema(userId), [userId]);
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
+  const {
+    register,
+    handleSubmit: rhfHandleSubmit,
+    trigger,
+    watch,
+    setValue,
+    clearErrors,
+    reset,
+    formState: { errors },
+  } = useForm<AddLinkFormValues>({
+    resolver: zodResolver(schema),
+    mode: "onSubmit",
+    reValidateMode: "onSubmit",
+    shouldFocusError: false,
+    defaultValues: {
+      title: "",
+      href: "",
+      subtitle: "",
+      category: "dev",
+      iconType: "compass",
+      badge: "",
+    },
+  });
 
-    // Fallback light-dismiss for browsers without native <dialog closedby="any">
-    if ("closedBy" in HTMLDialogElement.prototype) return;
+  const subtitleValue = watch("subtitle");
+  const selectedCategory = watch("category");
+  const selectedIconType = watch("iconType");
 
-    let pressedOutside = false;
-    const isOutside = (e: PointerEvent) => {
-      const rect = dialog.getBoundingClientRect();
-      return (
-        e.clientX < rect.left ||
-        e.clientX > rect.right ||
-        e.clientY < rect.top ||
-        e.clientY > rect.bottom
-      );
-    };
-
-    const onPointerDown = (e: PointerEvent) => {
-      pressedOutside = isOutside(e);
-    };
-    const onPointerUp = (e: PointerEvent) => {
-      if (pressedOutside && isOutside(e)) {
-        dialog.close();
-      }
-      pressedOutside = false;
-    };
-
-    dialog.addEventListener("pointerdown", onPointerDown);
-    dialog.addEventListener("pointerup", onPointerUp);
-    return () => {
-      dialog.removeEventListener("pointerdown", onPointerDown);
-      dialog.removeEventListener("pointerup", onPointerUp);
-    };
-  }, []);
-
-  const resetForm = () => {
-    setTitle("");
-    setHref("");
-    setSubtitle("");
-    setBadge("");
-    setCategory("dev");
-    setIconType("compass");
-    setErrors({});
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      reset();
+    }
+    setOpen(nextOpen);
   };
 
   const openDialog = () => {
-    resetForm();
-    dialogRef.current?.showModal();
-    requestAnimationFrame(() => {
-      titleInputRef.current?.focus();
-    });
+    handleOpenChange(true);
   };
 
   const closeDialog = () => {
-    dialogRef.current?.close();
+    setOpen(false);
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-
-    const trimmedTitle = title.trim();
-    const trimmedHref = href.trim();
-    const nextErrors: { title?: string; href?: string } = {};
-
-    if (!trimmedTitle) {
-      nextErrors.title = "링크 제목을 입력해 주세요.";
-    } else if (trimmedTitle.length > 40) {
-      nextErrors.title = "제목은 40자 이하로 입력해 주세요.";
-    }
-
-    if (!trimmedHref) {
-      nextErrors.href = "URL을 입력해 주세요.";
-    } else if (!isValidHttpUrl(trimmedHref)) {
-      nextErrors.href = "http:// 또는 https://로 시작하는 올바른 URL을 입력해 주세요.";
-    }
-
-    if (nextErrors.title || nextErrors.href) {
-      setErrors(nextErrors);
-      return;
-    }
-
+  const onValidSubmit = (values: AddLinkFormValues) => {
     const created = addLinkToStorage(userId, {
-      title: trimmedTitle,
-      href: trimmedHref,
-      subtitle,
-      badge,
-      category,
-      iconType,
+      title: values.title.trim(),
+      href: values.href.trim(),
+      subtitle: values.subtitle,
+      badge: values.badge.trim() || undefined,
+      category: values.category,
+      iconType: values.iconType,
       external: true,
     });
 
     closeDialog();
     onAdded?.(created);
+  };
+
+  const onInvalidSubmit = (fieldErrors: FieldErrors<AddLinkFormValues>) => {
+    const targetInput = fieldErrors.title
+      ? titleInputRef.current
+      : fieldErrors.href
+        ? urlInputRef.current
+        : fieldErrors.badge
+          ? badgeInputRef.current
+          : null;
+
+    if (targetInput) {
+      targetInput.focus({ preventScroll: true });
+      targetInput.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  };
+
+  const submitLink = rhfHandleSubmit(onValidSubmit, onInvalidSubmit);
+
+  const titleField = register("title", {
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      const trimmed = e.target.value.trim();
+      if (
+        errors.title &&
+        trimmed.length > 0 &&
+        trimmed.length <= 40 &&
+        !checkDuplicateLinkInStorage(userId, trimmed, "").duplicateTitle
+      ) {
+        clearErrors("title");
+      }
+    },
+    onBlur: () => {
+      void trigger("title");
+    },
+  });
+
+  const hrefField = register("href", {
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      const nextValue = e.target.value;
+      if (
+        errors.href &&
+        isValidHttpUrl(nextValue) &&
+        !checkDuplicateLinkInStorage(userId, "", nextValue).duplicateHref
+      ) {
+        clearErrors("href");
+      }
+    },
+    onBlur: () => {
+      void trigger("href");
+    },
+  });
+
+  const subtitleField = register("subtitle", {
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (e.target.value.length > 34) {
+        setValue("subtitle", e.target.value.slice(0, 34));
+      }
+    },
+  });
+
+  const badgeField = register("badge", {
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+      if (errors.badge && e.target.value.trim().length <= 12) {
+        clearErrors("badge");
+      }
+    },
+  });
+
+  const handleFormKeyDown = (e: KeyboardEvent<HTMLFormElement>) => {
+    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+
+    // Block implicit Enter submission from any non-submit-button element
+    if (e.target !== submitButtonRef.current && e.target instanceof HTMLInputElement) {
+      e.preventDefault();
+    }
+  };
+
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
   };
 
   return (
@@ -177,34 +292,35 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
         <span>링크 추가</span>
       </Button>
 
-      <dialog
-        ref={dialogRef}
-        {...({ closedby: "any" } as Record<string, string>)}
-        aria-labelledby={titleId}
-        className="m-auto w-[min(440px,calc(100vw-32px))] rounded-[24px] border border-[var(--grey-200)] bg-[var(--white)] p-5 text-[var(--grey-900)] shadow-[var(--shadow-3)] backdrop:bg-[var(--bg-overlay)] sm:p-6"
-      >
-        <div className="flex items-center justify-between gap-3">
-          <h1
-            id={titleId}
-            className="text-[18px] font-bold tracking-[-0.015em] text-[var(--grey-900)]"
-          >
-            새 링크 추가
-          </h1>
-          <button
-            type="button"
-            onClick={closeDialog}
-            aria-label="닫기"
-            className="inline-flex size-9 items-center justify-center rounded-full text-[var(--grey-600)] transition-colors hover:bg-[var(--grey-100)] hover:text-[var(--grey-900)]"
-          >
-            <X className="size-5" strokeWidth={1.8} aria-hidden="true" />
-          </button>
-        </div>
+      <Dialog open={open} onOpenChange={handleOpenChange}>
+        <DialogContent initialFocus={titleInputRef}>
+          <DialogHeader>
+            <DialogTitle>새 링크 추가</DialogTitle>
+            <DialogClose
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="닫기"
+                  className="size-9 rounded-full text-[var(--grey-600)] hover:bg-[var(--grey-100)] hover:text-[var(--grey-900)]"
+                />
+              }
+            >
+              <X className="size-5" strokeWidth={1.8} aria-hidden="true" />
+            </DialogClose>
+          </DialogHeader>
 
-        <p className="mt-1 text-[13px] leading-[1.45] text-[var(--grey-600)]">
-          입력한 링크는 현재 브라우저의 로컬 상태에 저장되어 바로 확인할 수 있어요.
-        </p>
+          <DialogDescription>
+            입력한 링크는 현재 브라우저의 로컬 상태에 저장되어 바로 확인할 수 있어요.
+          </DialogDescription>
 
-        <form onSubmit={handleSubmit} noValidate className="mt-5 flex flex-col gap-4">
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={handleFormKeyDown}
+          noValidate
+          className="mt-5 flex flex-col gap-4"
+        >
           {/* Title */}
           <div className="flex flex-col gap-1.5">
             <label
@@ -214,29 +330,29 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
               제목 <span className="text-[var(--red-500)]" aria-hidden="true">*</span>
             </label>
             <Input
-              ref={titleInputRef}
+              {...titleField}
+              ref={(el) => {
+                titleField.ref(el);
+                titleInputRef.current = el;
+              }}
               id={linkTitleFieldId}
-              name="title"
               type="text"
               required
               maxLength={40}
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                if (errors.title) setErrors((prev) => ({ ...prev, title: undefined }));
-              }}
               placeholder="예: 포트폴리오 노션"
               aria-invalid={Boolean(errors.title)}
               aria-describedby={errors.title ? linkTitleErrorId : undefined}
-              className="h-10 rounded-[12px] border-[var(--grey-200)] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)]"
+              className={`h-10 rounded-[12px] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)] ${
+                errors.title ? "border-[var(--red-500)]" : "border-[var(--grey-200)]"
+              }`}
             />
-            {errors.title && (
+            {errors.title?.message && (
               <p
                 id={linkTitleErrorId}
                 role="alert"
                 className="text-[12px] font-medium text-[var(--red-500)]"
               >
-                {errors.title}
+                {errors.title.message}
               </p>
             )}
           </div>
@@ -250,35 +366,36 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
               URL <span className="text-[var(--red-500)]" aria-hidden="true">*</span>
             </label>
             <Input
+              {...hrefField}
+              ref={(el) => {
+                hrefField.ref(el);
+                urlInputRef.current = el;
+              }}
               id={urlFieldId}
-              name="href"
               type="url"
               required
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
-              value={href}
-              onChange={(e) => {
-                setHref(e.target.value);
-                if (errors.href) setErrors((prev) => ({ ...prev, href: undefined }));
-              }}
               placeholder="https://example.com"
               aria-invalid={Boolean(errors.href)}
-              aria-describedby={errors.href ? `${urlHelpId} ${urlErrorId}` : urlHelpId}
-              className="h-10 rounded-[12px] border-[var(--grey-200)] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)]"
+              aria-describedby={urlHelpId}
+              className={`h-10 rounded-[12px] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)] ${
+                errors.href ? "border-[var(--red-500)]" : "border-[var(--grey-200)]"
+              }`}
             />
-            <span id={urlHelpId} className="text-[12px] text-[var(--grey-500)]">
-              http:// 또는 https://로 시작하는 주소를 입력해 주세요.
+            <span
+              id={urlHelpId}
+              role={errors.href ? "alert" : undefined}
+              className={`text-[12px] transition-colors ${
+                errors.href
+                  ? "font-medium text-[var(--red-500)]"
+                  : "text-[var(--grey-500)]"
+              }`}
+            >
+              {errors.href?.message ??
+                "http:// 또는 https://로 시작하는 주소를 입력해 주세요."}
             </span>
-            {errors.href && (
-              <p
-                id={urlErrorId}
-                role="alert"
-                className="text-[12px] font-medium text-[var(--red-500)]"
-              >
-                {errors.href}
-              </p>
-            )}
           </div>
 
           {/* Subtitle */}
@@ -294,16 +411,14 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
                 id={subtitleCountId}
                 className="text-[12px] font-medium text-[var(--grey-500)]"
               >
-                {subtitle.length} / 34자
+                {subtitleValue.length} / 34자
               </span>
             </div>
             <Input
+              {...subtitleField}
               id={subtitleFieldId}
-              name="subtitle"
               type="text"
               maxLength={34}
-              value={subtitle}
-              onChange={(e) => setSubtitle(e.target.value)}
               placeholder="링크에 대한 간단한 소개를 적어보세요"
               aria-describedby={subtitleCountId}
               className="h-10 rounded-[12px] border-[var(--grey-200)] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)]"
@@ -317,7 +432,7 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
             </legend>
             <div className="grid grid-cols-3 gap-2">
               {CATEGORY_OPTIONS.map((opt) => {
-                const isSelected = category === opt.value;
+                const isSelected = selectedCategory === opt.value;
                 return (
                   <label
                     key={opt.value}
@@ -328,16 +443,14 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
                     }`}
                     style={
                       isSelected
-                        ? { backgroundColor: "var(--mylink-accent)" }
+                        ? { backgroundColor: "var(--mylink-accent, var(--blue-500))" }
                         : undefined
                     }
                   >
                     <input
                       type="radio"
-                      name="category"
                       value={opt.value}
-                      checked={isSelected}
-                      onChange={() => setCategory(opt.value)}
+                      {...register("category")}
                       className="sr-only"
                     />
                     <span>{opt.label}</span>
@@ -354,7 +467,7 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
             </legend>
             <div className="grid grid-cols-4 gap-2">
               {ICON_OPTIONS.map((opt) => {
-                const isSelected = iconType === opt.value;
+                const isSelected = selectedIconType === opt.value;
                 return (
                   <label
                     key={opt.value}
@@ -365,16 +478,17 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
                     }`}
                     style={
                       isSelected
-                        ? { backgroundColor: "var(--mylink-accent-weak)" }
+                        ? {
+                            backgroundColor:
+                              "var(--mylink-accent-weak, var(--blue-50))",
+                          }
                         : undefined
                     }
                   >
                     <input
                       type="radio"
-                      name="iconType"
                       value={opt.value}
-                      checked={isSelected}
-                      onChange={() => setIconType(opt.value)}
+                      {...register("iconType")}
                       className="sr-only"
                     />
                     <OptionIcon type={opt.value} />
@@ -394,15 +508,29 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
               배지 <span className="font-normal text-[var(--grey-500)]">(선택)</span>
             </label>
             <Input
+              {...badgeField}
+              ref={(el) => {
+                badgeField.ref(el);
+                badgeInputRef.current = el;
+              }}
               id={badgeFieldId}
-              name="badge"
               type="text"
-              maxLength={12}
-              value={badge}
-              onChange={(e) => setBadge(e.target.value)}
               placeholder="예: New, 대표"
-              className="h-10 rounded-[12px] border-[var(--grey-200)] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)]"
+              aria-invalid={Boolean(errors.badge)}
+              aria-describedby={errors.badge ? badgeErrorId : undefined}
+              className={`h-10 rounded-[12px] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)] ${
+                errors.badge ? "border-[var(--red-500)]" : "border-[var(--grey-200)]"
+              }`}
             />
+            {errors.badge?.message && (
+              <p
+                id={badgeErrorId}
+                role="alert"
+                className="text-[12px] font-medium text-[var(--red-500)]"
+              >
+                {errors.badge.message}
+              </p>
+            )}
           </div>
 
           <div className="mt-2 flex items-center justify-end gap-2">
@@ -415,15 +543,23 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
               취소
             </Button>
             <Button
-              type="submit"
+              ref={submitButtonRef}
+              type="button"
+              onClick={submitLink}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && e.nativeEvent.isComposing) {
+                  e.preventDefault();
+                }
+              }}
               className="h-11 flex-1 rounded-[14px] text-[14px] font-bold text-white hover:opacity-92"
-              style={{ backgroundColor: "var(--mylink-accent)" }}
+              style={{ backgroundColor: "var(--mylink-accent, var(--blue-500))" }}
             >
               링크 추가하기
             </Button>
           </div>
         </form>
-      </dialog>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

@@ -193,10 +193,18 @@ export function LinkProfilePage({
   }, [filteredLinks, selectedCategory]);
 
   const accent = ACCENT_PRESETS[profile.accentColor] ?? ACCENT_PRESETS.blue;
+  const accentColorValue = isDark ? accent.dark : accent.light;
+  const accentWeakColorValue = isDark ? accent.weakDark : accent.weakLight;
   const accentVars = {
-    "--mylink-accent": isDark ? accent.dark : accent.light,
-    "--mylink-accent-weak": isDark ? accent.weakDark : accent.weakLight,
+    "--mylink-accent": accentColorValue,
+    "--mylink-accent-weak": accentWeakColorValue,
   } as CSSProperties;
+
+  useEffect(() => {
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--mylink-accent", accentColorValue);
+    rootStyle.setProperty("--mylink-accent-weak", accentWeakColorValue);
+  }, [accentColorValue, accentWeakColorValue]);
 
   const handleToggleTheme = () => {
     updateProfileInStorage(profile.userId, {
@@ -436,7 +444,11 @@ export function LinkProfilePage({
                       <ul className="mt-2 flex flex-col gap-2.5">
                         {items.map((item) => (
                           <li key={item.id}>
-                            <LinkItemCard item={item} onSelect={handleLinkClick} />
+                            <LinkItemCard
+                              item={item}
+                              onSelect={handleLinkClick}
+                              onCopy={showToast}
+                            />
                           </li>
                         ))}
                       </ul>
@@ -448,7 +460,11 @@ export function LinkProfilePage({
               <ul className="mt-4 flex flex-col gap-2.5" aria-label="활성 링크 목록">
                 {filteredLinks.map((item) => (
                   <li key={item.id}>
-                    <LinkItemCard item={item} onSelect={handleLinkClick} />
+                    <LinkItemCard
+                      item={item}
+                      onSelect={handleLinkClick}
+                      onCopy={showToast}
+                    />
                   </li>
                 ))}
               </ul>
@@ -586,14 +602,16 @@ export function LinkProfilePage({
               const preset = ACCENT_PRESETS[key];
               const isSelected = profile.accentColor === key;
               return (
-                <button
+                <Button
                   key={key}
                   type="button"
+                  variant="ghost"
+                  size="icon-xs"
                   onClick={() => handleSelectAccent(key)}
                   aria-label={`${preset.label} 포인트 컬러`}
                   aria-pressed={isSelected}
                   title={preset.label}
-                  className={`size-5 rounded-full transition-transform duration-[120ms] ${
+                  className={`size-5 rounded-full p-0 transition-transform duration-[120ms] ${
                     isSelected
                       ? "scale-110 ring-2 ring-[var(--grey-900)] ring-offset-2 ring-offset-[var(--grey-background)]"
                       : "opacity-80 hover:opacity-100"
@@ -609,14 +627,16 @@ export function LinkProfilePage({
           <div className="flex items-center gap-3 text-[12px] text-[var(--grey-500)]">
             <span>© 2026 MyLink · @{profile.username}</span>
             <span aria-hidden="true">·</span>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              size="xs"
               onClick={handleResetDemo}
-              className="inline-flex items-center gap-1 font-medium text-[var(--grey-600)] underline-offset-2 hover:text-[var(--grey-900)] hover:underline"
+              className="h-auto gap-1 px-1 py-0.5 font-medium text-[var(--grey-600)] underline-offset-2 hover:bg-transparent hover:text-[var(--grey-900)] hover:underline"
             >
               <RotateCcw className="size-3" strokeWidth={1.8} aria-hidden="true" />
               <span>기본 데이터로 초기화</span>
-            </button>
+            </Button>
           </div>
         </footer>
       </main>
