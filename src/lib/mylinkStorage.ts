@@ -189,6 +189,23 @@ export function isSafeHref(href: string): boolean {
 }
 
 /**
+ * Validate user-entered external URLs (http:// or https:// only).
+ */
+export function isValidHttpUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      Boolean(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Normalize handle string from route param (e.g. "/@hanyang_dev" or "%40hanyang_dev").
  */
 export function normalizeHandle(rawHandle: string): string {
@@ -447,6 +464,66 @@ export function recordLinkClickInStorage(
   return updatedLinks
     .filter((l) => l.userId === profileId)
     .sort((a, b) => a.order - b.order);
+}
+
+export interface AddLinkInput {
+  title: string;
+  href: string;
+  subtitle?: string;
+  badge?: string;
+  category: LinkCategory;
+  iconType: StoredLinkItem["iconType"];
+  external?: boolean;
+}
+
+/**
+ * Add a new link item for the given user to localStorage and notify subscribers.
+ */
+export function addLinkToStorage(
+  userId: string,
+  input: AddLinkInput,
+): StoredLinkItem {
+  const now = new Date().toISOString();
+  const title = input.title.trim();
+  const href = input.href.trim();
+  const subtitle = (input.subtitle ?? "").trim().slice(0, 34);
+  const badge = input.badge?.trim();
+
+  const existingLinks =
+    typeof window !== "undefined"
+      ? (safeParseJson<StoredLinkItem[]>(
+          window.localStorage.getItem(STORAGE_KEYS.links),
+        ) ?? getDefaultLinks())
+      : getDefaultLinks();
+
+  const maxOrder = existingLinks
+    .filter((link) => link.userId === userId)
+    .reduce((max, link) => Math.max(max, link.order), 0);
+
+  const newItem: StoredLinkItem = {
+    id: `link_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    userId,
+    title,
+    subtitle,
+    href,
+    ...(badge ? { badge } : {}),
+    category: input.category,
+    iconType: input.iconType,
+    external: input.external ?? true,
+    order: maxOrder + 1,
+    isActive: true,
+    clickCount: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  if (typeof window !== "undefined") {
+    const nextLinks = [...existingLinks, newItem];
+    window.localStorage.setItem(STORAGE_KEYS.links, JSON.stringify(nextLinks));
+    emitMyLinkChange();
+  }
+
+  return newItem;
 }
 
 /**

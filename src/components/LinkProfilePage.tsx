@@ -21,6 +21,7 @@ import {
   Share2,
   Sun,
 } from "lucide-react";
+import { AddLinkDialog } from "@/components/AddLinkDialog";
 import { EmailModalTrigger } from "@/components/EmailModalTrigger";
 import { LinkItemCard } from "@/components/LinkItemCard";
 import { ProfileHeader } from "@/components/ProfileHeader";
@@ -233,6 +234,14 @@ export function LinkProfilePage({
     showToast("기본 링크 목록으로 초기화했어요");
   };
 
+  const handleLinkAdded = (createdCategory: LinkCategory) => {
+    setSearchQuery("");
+    if (selectedCategory !== "all" && selectedCategory !== createdCategory) {
+      setSelectedCategory("all");
+    }
+    showToast("새 링크를 추가했어요");
+  };
+
   if (hasHydrated && !profileFound) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-[var(--grey-background)] px-4 py-12">
@@ -323,13 +332,19 @@ export function LinkProfilePage({
             <hr className="my-6 border-t border-[var(--grey-200)]" />
 
             {/* Link List Header */}
-            <div className="flex items-center justify-between">
-              <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-[var(--grey-900)]">
-                링크 목록
-              </h2>
-              <Badge variant="accent" size="md">
-                {filteredLinks.length}개
-              </Badge>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[18px] font-semibold tracking-[-0.01em] text-[var(--grey-900)]">
+                  링크 목록
+                </h2>
+                <Badge variant="accent" size="md">
+                  {filteredLinks.length}개
+                </Badge>
+              </div>
+              <AddLinkDialog
+                userId={profile.userId}
+                onAdded={(item) => handleLinkAdded(item.category)}
+              />
             </div>
 
             {/* Search Field */}
