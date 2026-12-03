@@ -11,7 +11,9 @@ import {
 import Link from "next/link";
 import {
   Code2,
+  Compass,
   FolderKanban,
+  Layers,
   Mail,
   Moon,
   RotateCcw,
@@ -55,6 +57,56 @@ const CATEGORY_ICONS: Record<LinkCategory, typeof Code2> = {
   project: FolderKanban,
   contact: Mail,
 };
+
+const STACK_ITEMS = [
+  {
+    id: "frontend",
+    label: "Frontend",
+    metric: "UI / UX",
+    title: "사용자 경험을 가장 먼저 생각해요",
+    description:
+      "시맨틱 마크업과 웹 접근성을 바탕으로 누구나 편하게 쓸 수 있는 인터페이스를 만들어요.",
+  },
+  {
+    id: "react",
+    label: "React",
+    metric: "React 19",
+    title: "예측 가능한 컴포넌트 구조를 설계해요",
+    description:
+      "재사용 가능한 UI 블록과 깔끔한 상태 관리로 유지보수하기 좋은 코드를 작성해요.",
+  },
+  {
+    id: "nextjs",
+    label: "Next.js",
+    metric: "Next.js 16",
+    title: "빠르고 안정적인 웹 서비스를 구현해요",
+    description:
+      "App Router와 서버 컴포넌트를 활용해 빠른 초기 로딩과 매끄러운 화면 전환을 제공해요.",
+  },
+  {
+    id: "typescript",
+    label: "TypeScript",
+    metric: "Strict",
+    title: "타입으로 안전한 협업을 만들어요",
+    description:
+      "컴파일 단계에서 오류를 먼저 잡아내고, 명확한 데이터 구조로 팀의 생산성을 높여요.",
+  },
+] as const;
+
+const PHILOSOPHY_PRINCIPLES = [
+  {
+    title: "명확한 정보 구조",
+    description: "방문자가 원하는 링크와 연락 수단을 한눈에 찾고 바로 이동할 수 있도록 정리했어요.",
+  },
+  {
+    title: "부드러운 사용자 경험",
+    description: "모바일과 데스크톱 어디서든 자연스럽게 읽히고 반응하는 인터랙션을 지향해요.",
+  },
+  {
+    title: "누구나 쓸 수 있는 접근성",
+    description: "명확한 대비와 키보드 탐색, 시맨틱 마크업을 기본으로 설계했어요.",
+  },
+] as const;
 
 export function LinkProfilePage({
   username = DEFAULT_PROFILE.username,
@@ -401,6 +453,112 @@ export function LinkProfilePage({
             )}
           </CardContent>
         </Card>
+
+        {/* Tech Stack Section (#stack) */}
+        <section
+          id="stack"
+          aria-labelledby="stack-section-title"
+          className="mt-5 scroll-mt-20"
+        >
+          <Card className="px-4 py-5 sm:p-5 md:p-7">
+            <CardContent className="p-0">
+              <div className="flex items-center justify-between gap-2">
+                <h2
+                  id="stack-section-title"
+                  className="inline-flex items-center gap-2 text-[18px] font-semibold tracking-[-0.01em] text-[var(--grey-900)]"
+                >
+                  <Layers
+                    className="size-[18px] text-[var(--mylink-accent)]"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  <span>기술 스택</span>
+                </h2>
+                <Badge variant="accent" size="md">
+                  Frontend
+                </Badge>
+              </div>
+
+              <p className="mt-2 text-[14px] leading-[1.5] text-[var(--grey-600)]">
+                빠르고 안정적인 웹 경험을 만들기 위해 주로 사용하는 핵심 기술들이에요.
+              </p>
+
+              <ul className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {STACK_ITEMS.map((stack) => (
+                  <li
+                    key={stack.id}
+                    className="rounded-[16px] border border-[var(--grey-200)] bg-[var(--white)] p-3.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[14px] font-semibold text-[var(--grey-900)]">
+                        {stack.label}
+                      </span>
+                      <Badge variant="default" size="sm">
+                        {stack.metric}
+                      </Badge>
+                    </div>
+                    <p className="mt-1.5 text-[13px] font-medium text-[var(--grey-800)]">
+                      {stack.title}
+                    </p>
+                    <p className="mt-1 break-keep text-[12px] leading-[1.45] text-[var(--grey-600)]">
+                      {stack.description}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        </section>
+
+        {/* Project Philosophy Section (#philosophy) */}
+        <section
+          id="philosophy"
+          aria-labelledby="philosophy-section-title"
+          className="mt-5 scroll-mt-20"
+        >
+          <Card className="px-4 py-5 sm:p-5 md:p-7">
+            <CardContent className="p-0">
+              <div className="flex items-center justify-between gap-2">
+                <h2
+                  id="philosophy-section-title"
+                  className="inline-flex items-center gap-2 text-[18px] font-semibold tracking-[-0.01em] text-[var(--grey-900)]"
+                >
+                  <Compass
+                    className="size-[18px] text-[var(--mylink-accent)]"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                  <span>My Link 프로젝트 소개</span>
+                </h2>
+                <Badge variant="accent" size="md">
+                  대표 프로젝트
+                </Badge>
+              </div>
+
+              <p className="mt-2 break-keep text-[14px] leading-[1.55] text-[var(--grey-600)]">
+                My Link는 개발자의 작업물과 연락 채널을 하나의 간결한 페이지에 담아내는
+                링크 허브 프로젝트예요. 불필요한 장식을 덜어내고, 방문자가 필요한 정보에
+                가장 빠르게 도달할 수 있는 흐름을 고민하며 만들었어요.
+              </p>
+
+              <ul className="mt-4 flex flex-col gap-2.5">
+                {PHILOSOPHY_PRINCIPLES.map((item) => (
+                  <li
+                    key={item.title}
+                    className="rounded-[16px] border border-[var(--grey-200)] bg-[var(--grey-50)] px-3.5 py-3"
+                  >
+                    <p className="text-[14px] font-semibold text-[var(--grey-900)]">
+                      {item.title}
+                    </p>
+                    <p className="mt-0.5 break-keep text-[13px] leading-[1.45] text-[var(--grey-600)]">
+                      {item.description}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </CardContent>
+          </Card>
+        </section>
 
         {/* Footer & Theme Accent + Reset Utility */}
         <footer className="mt-6 flex flex-col items-center gap-3 pb-6 text-center">
