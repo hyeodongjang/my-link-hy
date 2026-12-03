@@ -1,15 +1,60 @@
 import {
+  arrayUnion,
   collection,
+  deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
   setDoc,
+  where,
+  writeBatch,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 
-export type LinkCategory = "dev" | "contact" | "project";
+export type DefaultLinkCategory = "dev" | "contact" | "project";
+export type LinkCategory = string;
+export type DefaultIconType = "github" | "mail" | "compass" | "layers";
+
+export interface CategoryOptionItem {
+  id: string;
+  name: string;
+  iconName: string;
+  isDefault: boolean;
+  order: number;
+  createdAt?: string;
+}
+
+export interface CustomCategoryItem {
+  id: string;
+  name: string;
+  iconName: string;
+  order: number;
+  createdAt: string;
+}
+
+export interface CustomIconOptionItem {
+  id: string;
+  iconName: string;
+  label: string;
+  order: number;
+  createdAt: string;
+}
+
+export interface IconOptionItem {
+  id: string;
+  iconType: string;
+  iconName?: string;
+  label: string;
+  isDefault: boolean;
+}
+
+export interface UserPreferences {
+  deletedDefaultCategories: string[];
+  deletedDefaultIcons: string[];
+}
 
 export type ThemePreset = "light" | "dark";
 export type AccentPreset = "blue" | "emerald" | "violet" | "orange" | "mono";
@@ -124,9 +169,9 @@ export interface StoredLinkItem {
   title: string;
   subtitle: string;
   href: string;
-  badge?: string;
   category: LinkCategory;
-  iconType: "github" | "mail" | "compass" | "layers";
+  iconType: string;
+  iconName?: string;
   external?: boolean;
   emailAddress?: string;
   order: number;
@@ -140,11 +185,27 @@ export interface MyLinkStateSnapshot {
   profile: ProfileData;
   links: StoredLinkItem[];
   socialLinks: SocialLinkItem[];
+  customCategories: CustomCategoryItem[];
+  customIconOptions: CustomIconOptionItem[];
+  preferences: UserPreferences;
   isLoadingLinks: boolean;
   linksError: string | null;
 }
 
-export const CATEGORY_LABELS: Record<"all" | LinkCategory, string> = {
+export const DEFAULT_CATEGORIES: readonly CategoryOptionItem[] = [
+  { id: "dev", name: "개발", iconName: "code-2", isDefault: true, order: 1 },
+  { id: "project", name: "프로젝트", iconName: "folder-kanban", isDefault: true, order: 2 },
+  { id: "contact", name: "연락", iconName: "mail", isDefault: true, order: 3 },
+];
+
+export const DEFAULT_ICON_OPTIONS: readonly IconOptionItem[] = [
+  { id: "compass", iconType: "compass", label: "웹/링크", isDefault: true },
+  { id: "github", iconType: "github", label: "GitHub", isDefault: true },
+  { id: "layers", iconType: "layers", label: "프로젝트", isDefault: true },
+  { id: "mail", iconType: "mail", label: "메일", isDefault: true },
+];
+
+export const CATEGORY_LABELS: Record<string, string> = {
   all: "전체",
   dev: "개발",
   project: "프로젝트",
@@ -316,16 +377,27 @@ interface InMemoryStoreState {
   profiles: Record<string, ProfileData>;
   links: StoredLinkItem[];
   socialLinks: SocialLinkItem[];
+  customCategories: CustomCategoryItem[];
+  customIconOptions: CustomIconOptionItem[];
+  preferences: UserPreferences;
   analyticsEvents: AnalyticsEvent[];
   isLoadingLinks: boolean;
   linksError: string | null;
 }
+
+const DEFAULT_PREFERENCES: UserPreferences = {
+  deletedDefaultCategories: [],
+  deletedDefaultIcons: [],
+};
 
 function createInitialMemoryState(): InMemoryStoreState {
   return {
     profiles: { [DEFAULT_USER_ID]: { ...DEFAULT_PROFILE } },
     links: [],
     socialLinks: DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item })),
+    customCategories: [],
+    customIconOptions: [],
+    preferences: { ...DEFAULT_PREFERENCES },
     analyticsEvents: [],
     isLoadingLinks: true,
     linksError: null,
@@ -356,6 +428,9 @@ export function loadOrSeedMyLinkData(
         profile: { ...DEFAULT_PROFILE },
         links: [],
         socialLinks: DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item })),
+        customCategories: [],
+        customIconOptions: [],
+        preferences: { ...DEFAULT_PREFERENCES },
         isLoadingLinks: true,
         linksError: null,
       },
@@ -374,6 +449,9 @@ export function loadOrSeedMyLinkData(
         profile: { ...DEFAULT_PROFILE },
         links: [],
         socialLinks: DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item })),
+        customCategories: [],
+        customIconOptions: [],
+        preferences: { ...DEFAULT_PREFERENCES },
         isLoadingLinks: false,
         linksError: null,
       },
@@ -398,6 +476,9 @@ export function loadOrSeedMyLinkData(
       profile: matchedProfile,
       links: userLinks,
       socialLinks: userSocials,
+      customCategories: store.customCategories,
+      customIconOptions: store.customIconOptions,
+      preferences: store.preferences,
       isLoadingLinks: store.isLoadingLinks,
       linksError: store.linksError,
     },
@@ -431,6 +512,9 @@ const SERVER_FALLBACK_SNAPSHOT: MyLinkStateSnapshot = {
   profile: DEFAULT_PROFILE,
   links: [],
   socialLinks: DEFAULT_SOCIAL_LINKS,
+  customCategories: [],
+  customIconOptions: [],
+  preferences: DEFAULT_PREFERENCES,
   isLoadingLinks: true,
   linksError: null,
 };
@@ -535,16 +619,84 @@ export interface AddLinkInput {
   title: string;
   href: string;
   subtitle?: string;
-  badge?: string;
   category: LinkCategory;
-  iconType: StoredLinkItem["iconType"];
+  iconType: string;
+  iconName?: string;
   external?: boolean;
 }
 
 export const FIRESTORE_LINKS_PATH = ["users", "anonymous", "links"] as const;
+export const FIRESTORE_CATEGORIES_PATH = ["users", "anonymous", "categories"] as const;
+export const FIRESTORE_ICON_OPTIONS_PATH = ["users", "anonymous", "iconOptions"] as const;
+export const FIRESTORE_PREFERENCES_DOC_PATH = ["users", "anonymous", "meta", "preferences"] as const;
 
 function getAnonymousLinksCollection() {
   return collection(db, ...FIRESTORE_LINKS_PATH);
+}
+
+function getAnonymousCategoriesCollection() {
+  return collection(db, ...FIRESTORE_CATEGORIES_PATH);
+}
+
+function getAnonymousIconOptionsCollection() {
+  return collection(db, ...FIRESTORE_ICON_OPTIONS_PATH);
+}
+
+function getAnonymousPreferencesDoc() {
+  return doc(db, ...FIRESTORE_PREFERENCES_DOC_PATH);
+}
+
+export function getActiveCategoryOptions(
+  snapshot: Pick<MyLinkStateSnapshot, "customCategories" | "preferences">,
+): CategoryOptionItem[] {
+  const deletedSet = new Set(snapshot.preferences.deletedDefaultCategories);
+  const activeDefaults = DEFAULT_CATEGORIES.filter((cat) => !deletedSet.has(cat.id));
+  const customItems: CategoryOptionItem[] = [...snapshot.customCategories]
+    .sort((a, b) => a.order - b.order || toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt))
+    .map((cat) => ({
+      id: cat.id,
+      name: cat.name,
+      iconName: cat.iconName,
+      isDefault: false,
+      order: cat.order,
+      createdAt: cat.createdAt,
+    }));
+  return [...activeDefaults, ...customItems];
+}
+
+export function getActiveIconOptions(
+  snapshot: Pick<MyLinkStateSnapshot, "customIconOptions" | "preferences">,
+): IconOptionItem[] {
+  const deletedSet = new Set(snapshot.preferences.deletedDefaultIcons);
+  const activeDefaults = DEFAULT_ICON_OPTIONS.filter((opt) => !deletedSet.has(opt.id));
+  const customItems: IconOptionItem[] = [...snapshot.customIconOptions]
+    .sort((a, b) => a.order - b.order || toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt))
+    .map((opt) => ({
+      id: opt.id,
+      iconType: "lucide",
+      iconName: opt.iconName,
+      label: opt.label,
+      isDefault: false,
+    }));
+  return [...activeDefaults, ...customItems];
+}
+
+export function isDuplicateCategoryName(
+  rawName: string,
+  activeCategories: readonly Pick<CategoryOptionItem, "name">[],
+): boolean {
+  const normalized = rawName.trim().toLowerCase();
+  if (!normalized) return false;
+  return activeCategories.some((cat) => cat.name.trim().toLowerCase() === normalized);
+}
+
+export function isDuplicateIconLabel(
+  rawLabel: string,
+  activeIcons: readonly Pick<IconOptionItem, "label">[],
+): boolean {
+  const normalized = rawLabel.trim().toLowerCase();
+  if (!normalized) return false;
+  return activeIcons.some((icon) => icon.label.trim().toLowerCase() === normalized);
 }
 
 function buildNewLinkItem(
@@ -556,7 +708,6 @@ function buildNewLinkItem(
   const title = input.title.trim();
   const href = input.href.trim();
   const subtitle = (input.subtitle ?? "").trim().slice(0, 34);
-  const badge = input.badge?.trim();
 
   const maxOrder = existingLinks
     .filter((link) => link.userId === userId)
@@ -568,9 +719,9 @@ function buildNewLinkItem(
     title,
     subtitle,
     href,
-    ...(badge ? { badge } : {}),
     category: input.category,
     iconType: input.iconType,
+    ...(input.iconName ? { iconName: input.iconName } : {}),
     external: input.external ?? true,
     order: maxOrder + 1,
     isActive: true,
@@ -635,6 +786,187 @@ export async function addLinkToFirestore(
   return newItem;
 }
 
+/**
+ * 새 사용자 정의 카테고리를 Firestore(`users/anonymous/categories`)에 저장하고 메모리 스토어를 갱신합니다.
+ */
+export async function addCategoryToFirestore(
+  name: string,
+  iconName: string,
+): Promise<CustomCategoryItem> {
+  const store = typeof window !== "undefined" ? ensureMemoryStore() : null;
+  const trimmedName = name.trim().slice(0, 20);
+  const now = new Date().toISOString();
+  const maxOrder = store
+    ? store.customCategories.reduce((max, item) => Math.max(max, item.order), 0)
+    : 0;
+
+  const newCategory: CustomCategoryItem = {
+    id: `cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    name: trimmedName,
+    iconName,
+    order: maxOrder + 1,
+    createdAt: now,
+  };
+
+  await setDoc(doc(getAnonymousCategoriesCollection(), newCategory.id), {
+    ...newCategory,
+    serverCreatedAt: serverTimestamp(),
+  });
+
+  if (store) {
+    store.customCategories = [...store.customCategories, newCategory];
+    emitMyLinkChange();
+  }
+
+  return newCategory;
+}
+
+/**
+ * 카테고리를 Firestore에서 삭제(기본 카테고리는 preferences에 숨김 기록)하고,
+ * deleteLinks가 true이면 해당 카테고리에 속한 링크들도 원자적으로 일괄 삭제합니다.
+ */
+export async function deleteCategoryFromFirestore(
+  categoryId: string,
+  isDefault: boolean,
+  deleteLinks = true,
+): Promise<void> {
+  const batch = writeBatch(db);
+
+  if (isDefault) {
+    batch.set(
+      getAnonymousPreferencesDoc(),
+      { deletedDefaultCategories: arrayUnion(categoryId) },
+      { merge: true },
+    );
+  } else {
+    batch.delete(doc(getAnonymousCategoriesCollection(), categoryId));
+  }
+
+  if (deleteLinks) {
+    const store = typeof window !== "undefined" ? ensureMemoryStore() : null;
+    const linkIdsToDelete = new Set<string>(
+      store
+        ? store.links
+            .filter((link) => link.category === categoryId)
+            .map((link) => link.id)
+        : [],
+    );
+
+    const linksSnap = await getDocs(
+      query(getAnonymousLinksCollection(), where("category", "==", categoryId)),
+    );
+    linksSnap.forEach((docSnap) => {
+      linkIdsToDelete.add(docSnap.id);
+    });
+
+    linkIdsToDelete.forEach((linkId) => {
+      batch.delete(doc(getAnonymousLinksCollection(), linkId));
+    });
+  }
+
+  await batch.commit();
+
+  if (typeof window !== "undefined") {
+    const store = ensureMemoryStore();
+    if (isDefault) {
+      if (!store.preferences.deletedDefaultCategories.includes(categoryId)) {
+        store.preferences = {
+          ...store.preferences,
+          deletedDefaultCategories: [
+            ...store.preferences.deletedDefaultCategories,
+            categoryId,
+          ],
+        };
+      }
+    } else {
+      store.customCategories = store.customCategories.filter(
+        (cat) => cat.id !== categoryId,
+      );
+    }
+    if (deleteLinks) {
+      store.links = store.links.filter((link) => link.category !== categoryId);
+    }
+    emitMyLinkChange();
+  }
+}
+
+/**
+ * 사용자가 선택한 Lucide 아이콘 옵션을 Firestore(`users/anonymous/iconOptions`)에 저장합니다.
+ */
+export async function addIconOptionToFirestore(
+  iconName: string,
+  label: string,
+): Promise<CustomIconOptionItem> {
+  const store = typeof window !== "undefined" ? ensureMemoryStore() : null;
+  const trimmedLabel = label.trim();
+  const existing = store?.customIconOptions.find(
+    (opt) => opt.label.trim().toLowerCase() === trimmedLabel.toLowerCase(),
+  );
+  if (existing) {
+    return existing;
+  }
+
+  const now = new Date().toISOString();
+  const maxOrder = store
+    ? store.customIconOptions.reduce((max, item) => Math.max(max, item.order), 0)
+    : 0;
+
+  const newOption: CustomIconOptionItem = {
+    id: `icon_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    iconName,
+    label: trimmedLabel,
+    order: maxOrder + 1,
+    createdAt: now,
+  };
+
+  await setDoc(doc(getAnonymousIconOptionsCollection(), newOption.id), {
+    ...newOption,
+    serverCreatedAt: serverTimestamp(),
+  });
+
+  if (store) {
+    store.customIconOptions = [...store.customIconOptions, newOption];
+    emitMyLinkChange();
+  }
+
+  return newOption;
+}
+
+/**
+ * 링크 카드 아이콘 선택 옵션을 Firestore에서 삭제(기본 아이콘은 preferences에 기록)합니다.
+ */
+export async function deleteIconOptionFromFirestore(
+  optionId: string,
+  isDefault: boolean,
+): Promise<void> {
+  if (isDefault) {
+    await setDoc(
+      getAnonymousPreferencesDoc(),
+      { deletedDefaultIcons: arrayUnion(optionId) },
+      { merge: true },
+    );
+  } else {
+    await deleteDoc(doc(getAnonymousIconOptionsCollection(), optionId));
+  }
+
+  if (typeof window !== "undefined") {
+    const store = ensureMemoryStore();
+    if (isDefault) {
+      if (!store.preferences.deletedDefaultIcons.includes(optionId)) {
+        store.preferences = {
+          ...store.preferences,
+          deletedDefaultIcons: [...store.preferences.deletedDefaultIcons, optionId],
+        };
+      }
+    } else {
+      store.customIconOptions = store.customIconOptions.filter(
+        (opt) => opt.id !== optionId,
+      );
+    }
+    emitMyLinkChange();
+  }
+}
+
 function normalizeFirestoreLink(
   id: string,
   data: Record<string, unknown>,
@@ -645,19 +977,14 @@ function normalizeFirestoreLink(
   if (!title || !href) return null;
 
   const category =
-    data.category === "dev" ||
-    data.category === "project" ||
-    data.category === "contact"
-      ? data.category
+    typeof data.category === "string" && data.category.trim()
+      ? data.category.trim()
       : "dev";
 
-  const iconType =
-    data.iconType === "compass" ||
-    data.iconType === "github" ||
-    data.iconType === "layers" ||
-    data.iconType === "mail"
-      ? data.iconType
-      : "compass";
+  const rawIconType = typeof data.iconType === "string" ? data.iconType.trim() : "";
+  const rawIconName = typeof data.iconName === "string" ? data.iconName.trim() : "";
+
+  const iconType = rawIconType || (rawIconName ? "lucide" : "compass");
 
   const createdAt = toIsoDateString(
     data.createdAt ?? data.serverCreatedAt,
@@ -671,11 +998,9 @@ function normalizeFirestoreLink(
     title,
     subtitle: typeof data.subtitle === "string" ? data.subtitle : "",
     href,
-    ...(typeof data.badge === "string" && data.badge.trim()
-      ? { badge: data.badge.trim() }
-      : {}),
     category,
     iconType,
+    ...(rawIconName ? { iconName: rawIconName } : {}),
     external: typeof data.external === "boolean" ? data.external : true,
     order: typeof data.order === "number" ? data.order : 999,
     isActive: typeof data.isActive === "boolean" ? data.isActive : true,
@@ -749,6 +1074,160 @@ export function subscribeFirestoreLinks(
 }
 
 /**
+ * Firestore 사용자 정의 카테고리(`users/anonymous/categories`)를 실시간 구독합니다.
+ */
+export function subscribeFirestoreCategories(): () => void {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+
+  const categoriesQuery = query(
+    getAnonymousCategoriesCollection(),
+    orderBy("order", "asc"),
+  );
+
+  return onSnapshot(
+    categoriesQuery,
+    (snapshot) => {
+      const store = ensureMemoryStore();
+      const remoteCategories: CustomCategoryItem[] = [];
+
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as Record<string, unknown>;
+        const name = typeof data.name === "string" ? data.name.trim() : "";
+        const iconName =
+          typeof data.iconName === "string" ? data.iconName.trim() : "folder";
+        if (!name) return;
+
+        remoteCategories.push({
+          id: docSnap.id,
+          name,
+          iconName,
+          order: typeof data.order === "number" ? data.order : 999,
+          createdAt: toIsoDateString(
+            data.createdAt ?? data.serverCreatedAt,
+            new Date(0).toISOString(),
+          ),
+        });
+      });
+
+      store.customCategories = remoteCategories;
+      emitMyLinkChange();
+    },
+    (error) => {
+      console.error("[MyLink] Firestore categories subscription error:", error);
+    },
+  );
+}
+
+/**
+ * Firestore 사용자 추가 아이콘 옵션(`users/anonymous/iconOptions`)을 실시간 구독합니다.
+ */
+export function subscribeFirestoreIconOptions(): () => void {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+
+  const iconsQuery = query(
+    getAnonymousIconOptionsCollection(),
+    orderBy("order", "asc"),
+  );
+
+  return onSnapshot(
+    iconsQuery,
+    (snapshot) => {
+      const store = ensureMemoryStore();
+      const remoteIcons: CustomIconOptionItem[] = [];
+
+      snapshot.forEach((docSnap) => {
+        const data = docSnap.data() as Record<string, unknown>;
+        const iconName =
+          typeof data.iconName === "string" ? data.iconName.trim() : "";
+        if (!iconName) return;
+        const label =
+          typeof data.label === "string" && data.label.trim()
+            ? data.label.trim()
+            : iconName;
+
+        remoteIcons.push({
+          id: docSnap.id,
+          iconName,
+          label,
+          order: typeof data.order === "number" ? data.order : 999,
+          createdAt: toIsoDateString(
+            data.createdAt ?? data.serverCreatedAt,
+            new Date(0).toISOString(),
+          ),
+        });
+      });
+
+      store.customIconOptions = remoteIcons;
+      emitMyLinkChange();
+    },
+    (error) => {
+      console.error("[MyLink] Firestore icon options subscription error:", error);
+    },
+  );
+}
+
+/**
+ * Firestore 기본 항목 삭제 상태(`users/anonymous/meta/preferences`)를 실시간 구독합니다.
+ */
+export function subscribeFirestorePreferences(): () => void {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+
+  return onSnapshot(
+    getAnonymousPreferencesDoc(),
+    (docSnap) => {
+      const store = ensureMemoryStore();
+      if (!docSnap.exists()) {
+        store.preferences = { ...DEFAULT_PREFERENCES };
+      } else {
+        const data = docSnap.data() as Record<string, unknown>;
+        store.preferences = {
+          deletedDefaultCategories: Array.isArray(data.deletedDefaultCategories)
+            ? data.deletedDefaultCategories.filter(
+                (v): v is string => typeof v === "string",
+              )
+            : [],
+          deletedDefaultIcons: Array.isArray(data.deletedDefaultIcons)
+            ? data.deletedDefaultIcons.filter(
+                (v): v is string => typeof v === "string",
+              )
+            : [],
+        };
+      }
+      emitMyLinkChange();
+    },
+    (error) => {
+      console.error("[MyLink] Firestore preferences subscription error:", error);
+    },
+  );
+}
+
+/**
+ * 링크, 카테고리, 아이콘 옵션, 설정(preferences)을 모두 한 번에 구독하고 해제 함수를 반환합니다.
+ */
+export function subscribeFirestoreWorkspace(
+  userId: string = DEFAULT_USER_ID,
+  options?: SubscribeFirestoreLinksOptions,
+): () => void {
+  const unsubLinks = subscribeFirestoreLinks(userId, options);
+  const unsubCategories = subscribeFirestoreCategories();
+  const unsubIcons = subscribeFirestoreIconOptions();
+  const unsubPrefs = subscribeFirestorePreferences();
+
+  return () => {
+    unsubLinks();
+    unsubCategories();
+    unsubIcons();
+    unsubPrefs();
+  };
+}
+
+/**
  * Reset profile appearance settings while keeping Firestore-synced links intact.
  */
 export function resetMyLinkStorage(): MyLinkStateSnapshot {
@@ -763,6 +1242,9 @@ export function resetMyLinkStorage(): MyLinkStateSnapshot {
     profile: store.profiles[DEFAULT_USER_ID],
     links: store.links,
     socialLinks: store.socialLinks,
+    customCategories: store.customCategories,
+    customIconOptions: store.customIconOptions,
+    preferences: store.preferences,
     isLoadingLinks: store.isLoadingLinks,
     linksError: store.linksError,
   };

@@ -2,28 +2,10 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
-import { Check, ChevronRight, Compass, Copy, Layers, Mail } from "lucide-react";
+import { Check, ChevronRight, Copy } from "lucide-react";
+import { DynamicLucideIcon } from "@/components/DynamicLucideIcon";
 import { EmailModalTrigger } from "@/components/EmailModalTrigger";
-import { SocialIcon } from "@/components/SocialIcon";
-import { Badge } from "@/components/ui/badge";
 import type { StoredLinkItem } from "@/lib/mylinkStorage";
-
-function LinkRowIcon({
-  iconType,
-}: {
-  iconType: "github" | "mail" | "compass" | "layers";
-}) {
-  switch (iconType) {
-    case "github":
-      return <SocialIcon platform="github" className="size-5" />;
-    case "mail":
-      return <Mail className="size-5" strokeWidth={1.7} aria-hidden="true" />;
-    case "compass":
-      return <Compass className="size-5" strokeWidth={1.7} aria-hidden="true" />;
-    case "layers":
-      return <Layers className="size-5" strokeWidth={1.7} aria-hidden="true" />;
-  }
-}
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   try {
@@ -101,7 +83,12 @@ export function LinkItemCard({ item, onSelect, onCopy }: LinkItemCardProps) {
       style={{ backgroundColor: "var(--mylink-accent-weak)" }}
       aria-hidden="true"
     >
-      <LinkRowIcon iconType={item.iconType} />
+      <DynamicLucideIcon
+        name={item.iconName}
+        iconType={item.iconType}
+        className="size-5"
+        strokeWidth={1.7}
+      />
     </span>
   );
 
@@ -111,11 +98,6 @@ export function LinkItemCard({ item, onSelect, onCopy }: LinkItemCardProps) {
         <span className="w-full truncate text-[15px] font-semibold leading-[1.35] text-[var(--grey-900)] sm:w-auto">
           {item.title}
         </span>
-        {item.badge && (
-          <Badge variant="default" size="sm" className="w-fit shrink-0">
-            {item.badge}
-          </Badge>
-        )}
       </span>
       <span className="mt-1 block line-clamp-2 break-keep text-[13px] leading-[1.4] text-[var(--grey-600)] sm:mt-0.5">
         {item.subtitle}

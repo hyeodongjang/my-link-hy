@@ -10,9 +10,7 @@ import {
 } from "react";
 import Link from "next/link";
 import {
-  Code2,
   Compass,
-  FolderKanban,
   Layers,
   Loader2,
   Mail,
@@ -22,6 +20,7 @@ import {
   Sun,
 } from "lucide-react";
 import { AddLinkDialog } from "@/components/AddLinkDialog";
+import { DynamicLucideIcon } from "@/components/DynamicLucideIcon";
 import { EmailModalTrigger } from "@/components/EmailModalTrigger";
 import { LinkItemCard } from "@/components/LinkItemCard";
 import { ProfileHeader } from "@/components/ProfileHeader";
@@ -32,14 +31,15 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   ACCENT_PRESETS,
-  CATEGORY_LABELS,
   DEFAULT_PROFILE,
   compareLinksByCreatedAtDesc,
+  getActiveCategoryOptions,
+  getActiveIconOptions,
   getMyLinkClientSnapshot,
   getMyLinkServerSnapshot,
   isSafeHref,
   recordLinkClickInStorage,
-  subscribeFirestoreLinks,
+  subscribeFirestoreWorkspace,
   subscribeMyLinkStorage,
   updateProfileInStorage,
   type AccentPreset,
@@ -51,14 +51,6 @@ interface LinkProfilePageProps {
 }
 
 const emptySubscribe = () => () => {};
-
-const CATEGORY_ORDER: readonly LinkCategory[] = ["dev", "project", "contact"];
-
-const CATEGORY_ICONS: Record<LinkCategory, typeof Code2> = {
-  dev: Code2,
-  project: FolderKanban,
-  contact: Mail,
-};
 
 const STACK_ITEMS = [
   {
@@ -149,7 +141,7 @@ export function LinkProfilePage({
   const isDark = profile.themePreset === "dark";
 
   useEffect(() => {
-    return subscribeFirestoreLinks(profile.userId);
+    return subscribeFirestoreWorkspace(profile.userId);
   }, [profile.userId]);
 
   useEffect(() => {
@@ -167,6 +159,22 @@ export function LinkProfilePage({
     }, 2400);
   };
 
+  const activeCategoryOptions = useMemo(
+    () => getActiveCategoryOptions(snapshot),
+    [snapshot],
+  );
+
+  const activeIconOptions = useMemo(
+    () => getActiveIconOptions(snapshot),
+    [snapshot],
+  );
+
+  const effectiveSelectedCategory =
+    selectedCategory === "all" ||
+    activeCategoryOptions.some((cat) => cat.id === selectedCategory)
+      ? selectedCategory
+      : "all";
+
   const activeLinks = useMemo(
     () =>
       links
@@ -179,23 +187,44 @@ export function LinkProfilePage({
     const q = searchQuery.trim().toLowerCase();
     return activeLinks.filter((item) => {
       const matchesCategory =
-        selectedCategory === "all" || item.category === selectedCategory;
+        effectiveSelectedCategory === "all" ||
+        item.category === effectiveSelectedCategory;
       const matchesQuery =
         !q ||
         item.title.toLowerCase().includes(q) ||
-        item.subtitle.toLowerCase().includes(q) ||
-        (item.badge?.toLowerCase().includes(q) ?? false);
+        item.subtitle.toLowerCase().includes(q);
       return matchesCategory && matchesQuery;
     });
-  }, [activeLinks, selectedCategory, searchQuery]);
+  }, [activeLinks, effectiveSelectedCategory, searchQuery]);
 
   const groupedLinks = useMemo(() => {
-    if (selectedCategory !== "all") return [];
-    return CATEGORY_ORDER.map((category) => ({
-      category,
-      items: filteredLinks.filter((item) => item.category === category),
-    })).filter((group) => group.items.length > 0);
-  }, [filteredLinks, selectedCategory]);
+    if (effectiveSelectedCategory !== "all") return [];
+
+    const knownGroups = activeCategoryOptions
+      .map((cat) => ({
+        category: cat,
+        items: filteredLinks.filter((item) => item.category === cat.id),
+      }))
+      .filter((group) => group.items.length > 0);
+
+    const knownIds = new Set(activeCategoryOptions.map((cat) => cat.id));
+    const orphanItems = filteredLinks.filter((item) => !knownIds.has(item.category));
+
+    if (orphanItems.length > 0) {
+      knownGroups.push({
+        category: {
+          id: "other",
+          name: "기타",
+          iconName: "folder",
+          isDefault: false,
+          order: 9999,
+        },
+        items: orphanItems,
+      });
+    }
+
+    return knownGroups;
+  }, [activeCategoryOptions, filteredLinks, effectiveSelectedCategory]);
 
   const accent = ACCENT_PRESETS[profile.accentColor] ?? ACCENT_PRESETS.blue;
   const accentColorValue = isDark ? accent.dark : accent.light;
@@ -359,69 +388,80 @@ export function LinkProfilePage({
               </div>
               <AddLinkDialog
                 userId={profile.userId}
+                categories={activeCategoryOptions}
+                iconOptions={activeIconOptions}
+                links={links}
                 onAdded={(item) => handleLinkAdded(item.category)}
               />
             </div>
 
-            {/* Search Field */}
-            <search className="mt-3.5">
-              <label htmlFor="mylink-search" className="sr-only">
-                링크 검색
-              </label>
-              <div className="relative">
-                <Search
-                  className="pointer-events-none absolute top-1/2 left-3 size-[17px] -translate-y-1/2 text-[var(--grey-500)] sm:left-3.5"
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                />
-                <Input
-                  id="mylink-search"
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={
-                    isSmallMobile
-                      ? "제목, 태그로 링크 검색"
-                      : "찾고 싶은 링크를 입력해 보세요"
-                  }
-                  className="pl-9! pr-3! text-[14px] sm:pl-10! sm:text-sm"
-                />
-              </div>
-            </search>
-
-            {/* Category Filter Chips */}
-            <div
-              className="mt-3 flex flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:gap-1.5"
-              role="group"
-              aria-label="링크 카테고리 필터"
-            >
-              {(Object.keys(CATEGORY_LABELS) as Array<"all" | LinkCategory>).map(
-                (cat) => {
-                  const isActive = selectedCategory === cat;
-                  return (
-                    <Button
-                      key={cat}
-                      type="button"
-                      variant={isActive ? "default" : "outline"}
-                      onClick={() => setSelectedCategory(cat)}
-                      aria-pressed={isActive}
-                      className={`h-8 shrink-0 rounded-full px-2.5 text-[13px] font-semibold whitespace-nowrap sm:px-3.5 ${
-                        isActive
-                          ? "border-transparent text-white hover:opacity-95"
-                          : "border-[var(--grey-200)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-100)]"
-                      }`}
-                      style={
-                        isActive
-                          ? { backgroundColor: "var(--mylink-accent)" }
-                          : undefined
+            {activeLinks.length > 0 && (
+              <>
+                {/* Search Field */}
+                <search className="mt-3.5">
+                  <label htmlFor="mylink-search" className="sr-only">
+                    링크 검색
+                  </label>
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute top-1/2 left-3 size-[17px] -translate-y-1/2 text-[var(--grey-500)] sm:left-3.5"
+                      strokeWidth={1.8}
+                      aria-hidden="true"
+                    />
+                    <Input
+                      id="mylink-search"
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={
+                        isSmallMobile
+                          ? "제목, 태그로 링크 검색"
+                          : "찾고 싶은 링크를 입력해 보세요"
                       }
-                    >
-                      {CATEGORY_LABELS[cat]}
-                    </Button>
-                  );
-                },
-              )}
-            </div>
+                      className="pl-9! pr-3! text-[14px] sm:pl-10! sm:text-sm"
+                    />
+                  </div>
+                </search>
+
+                {/* Category Filter Chips */}
+                <div
+                  className="mt-3 flex flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:gap-1.5"
+                  role="group"
+                  aria-label="링크 카테고리 필터"
+                >
+                  {[
+                    { id: "all", name: "전체" },
+                    ...activeCategoryOptions.map((cat) => ({
+                      id: cat.id,
+                      name: cat.name,
+                    })),
+                  ].map((cat) => {
+                    const isActive = effectiveSelectedCategory === cat.id;
+                    return (
+                      <Button
+                        key={cat.id}
+                        type="button"
+                        variant={isActive ? "default" : "outline"}
+                        onClick={() => setSelectedCategory(cat.id)}
+                        aria-pressed={isActive}
+                        className={`h-8 shrink-0 rounded-full px-2.5 text-[13px] font-semibold whitespace-nowrap sm:px-3.5 ${
+                          isActive
+                            ? "border-transparent text-white hover:opacity-95"
+                            : "border-[var(--grey-200)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-100)]"
+                        }`}
+                        style={
+                          isActive
+                            ? { backgroundColor: "var(--mylink-accent)" }
+                            : undefined
+                        }
+                      >
+                        {cat.name}
+                      </Button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
 
             {/* Active Links List */}
             {isLoadingLinks ? (
@@ -445,8 +485,9 @@ export function LinkProfilePage({
               </ul>
             ) : activeLinks.length === 0 ? (
               <ul className="mt-4 flex flex-col gap-2.5" aria-label="등록된 링크 없음">
-                <li className="rounded-[16px] border border-dashed border-[var(--grey-200)] px-4 py-8 text-center text-[14px] text-[var(--grey-600)]">
-                  아직 등록된 링크가 없어요. 상단의 &apos;링크 추가&apos; 버튼으로 첫 링크를 등록해 보세요.
+                <li className="rounded-[16px] border border-dashed border-[var(--grey-200)] px-4 py-8 text-center text-[14px] leading-[1.6] text-[var(--grey-600)]">
+                  아직 등록된 링크가 없습니다.
+                  <br />새 링크를 추가해 나만의 카테고리와 링크를 만들어 보세요!
                 </li>
               </ul>
             ) : filteredLinks.length === 0 ? (
@@ -455,39 +496,36 @@ export function LinkProfilePage({
                   검색어와 일치하는 링크를 찾지 못했어요.
                 </li>
               </ul>
-            ) : selectedCategory === "all" ? (
+            ) : effectiveSelectedCategory === "all" ? (
               <div className="mt-4 flex flex-col gap-5" aria-label="카테고리별 활성 링크 목록">
-                {groupedLinks.map(({ category, items }) => {
-                  const CategoryIcon = CATEGORY_ICONS[category];
-                  return (
-                    <section key={category} aria-label={CATEGORY_LABELS[category]}>
-                      <div className="flex items-center justify-between px-1">
-                        <h3 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[var(--grey-700)]">
-                          <CategoryIcon
-                            className="size-4 text-[var(--grey-500)]"
-                            strokeWidth={1.9}
-                            aria-hidden="true"
+                {groupedLinks.map(({ category, items }) => (
+                  <section key={category.id} aria-label={category.name}>
+                    <div className="flex items-center justify-between px-1">
+                      <h3 className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-[var(--grey-700)]">
+                        <DynamicLucideIcon
+                          name={category.iconName}
+                          className="size-4 text-[var(--grey-500)]"
+                          strokeWidth={1.9}
+                        />
+                        <span>{category.name}</span>
+                      </h3>
+                      <Badge variant="default" size="sm" className="rounded-full px-2">
+                        {items.length}
+                      </Badge>
+                    </div>
+                    <ul className="mt-2 flex flex-col gap-2.5">
+                      {items.map((item) => (
+                        <li key={item.id}>
+                          <LinkItemCard
+                            item={item}
+                            onSelect={handleLinkClick}
+                            onCopy={showToast}
                           />
-                          <span>{CATEGORY_LABELS[category]}</span>
-                        </h3>
-                        <Badge variant="default" size="sm" className="rounded-full px-2">
-                          {items.length}
-                        </Badge>
-                      </div>
-                      <ul className="mt-2 flex flex-col gap-2.5">
-                        {items.map((item) => (
-                          <li key={item.id}>
-                            <LinkItemCard
-                              item={item}
-                              onSelect={handleLinkClick}
-                              onCopy={showToast}
-                            />
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  );
-                })}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
               </div>
             ) : (
               <ul className="mt-4 flex flex-col gap-2.5" aria-label="활성 링크 목록">
