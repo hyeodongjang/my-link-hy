@@ -19,7 +19,7 @@ import { Input } from "@/components/ui/input";
 import type { LinkCategory } from "@/data/mockLinksApi";
 import {
   CATEGORY_LABELS,
-  addLinkToStorage,
+  addLinkToFirestore,
   checkDuplicateLinkInStorage,
   isValidHttpUrl,
   type StoredLinkItem,
@@ -126,6 +126,8 @@ type AddLinkFormValues = z.infer<ReturnType<typeof createAddLinkSchema>>;
 
 export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
   const [open, setOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const badgeInputRef = useRef<HTMLInputElement>(null);
@@ -173,6 +175,7 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
       reset();
+      setSubmitError(null);
     }
     setOpen(nextOpen);
   };
@@ -182,22 +185,34 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
   };
 
   const closeDialog = () => {
+    if (isSubmitting) return;
     setOpen(false);
   };
 
-  const onValidSubmit = (values: AddLinkFormValues) => {
-    const created = addLinkToStorage(userId, {
-      title: values.title.trim(),
-      href: values.href.trim(),
-      subtitle: values.subtitle,
-      badge: values.badge.trim() || undefined,
-      category: values.category,
-      iconType: values.iconType,
-      external: true,
-    });
+  const onValidSubmit = async (values: AddLinkFormValues) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setSubmitError(null);
 
-    closeDialog();
-    onAdded?.(created);
+    try {
+      const created = await addLinkToFirestore(userId, {
+        title: values.title.trim(),
+        href: values.href.trim(),
+        subtitle: values.subtitle,
+        badge: values.badge.trim() || undefined,
+        category: values.category,
+        iconType: values.iconType,
+        external: true,
+      });
+
+      setOpen(false);
+      onAdded?.(created);
+    } catch (error) {
+      console.error("[MyLink] Failed to add link to Firestore:", error);
+      setSubmitError("링크를 Firestore에 저장하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const onInvalidSubmit = (fieldErrors: FieldErrors<AddLinkFormValues>) => {
@@ -312,7 +327,7 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
           </DialogHeader>
 
           <DialogDescription>
-            입력한 링크는 현재 브라우저의 로컬 상태에 저장되어 바로 확인할 수 있어요.
+            입력한 링크는 Firestore에 저장되어 새로고침 후에도 바로 확인할 수 있어요.
           </DialogDescription>
 
         <form
@@ -533,10 +548,20 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
             )}
           </div>
 
+          {submitError && (
+            <p
+              role="alert"
+              className="rounded-[12px] bg-[color-mix(in_oklch,var(--red-500)_10%,transparent)] px-3 py-2 text-[12px] font-medium text-[var(--red-500)]"
+            >
+              {submitError}
+            </p>
+          )}
+
           <div className="mt-2 flex items-center justify-end gap-2">
             <Button
               type="button"
               variant="secondary"
+              disabled={isSubmitting}
               onClick={closeDialog}
               className="h-11 rounded-[14px] px-4 text-[14px] font-semibold"
             >
@@ -545,16 +570,17 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
             <Button
               ref={submitButtonRef}
               type="button"
+              disabled={isSubmitting}
               onClick={submitLink}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && e.nativeEvent.isComposing) {
                   e.preventDefault();
                 }
               }}
-              className="h-11 flex-1 rounded-[14px] text-[14px] font-bold text-white hover:opacity-92"
+              className="h-11 flex-1 rounded-[14px] text-[14px] font-bold text-white hover:opacity-92 disabled:opacity-60"
               style={{ backgroundColor: "var(--mylink-accent, var(--blue-500))" }}
             >
-              링크 추가하기
+              {isSubmitting ? "저장 중..." : "링크 추가하기"}
             </Button>
           </div>
         </form>

@@ -40,6 +40,7 @@ import {
   isSafeHref,
   recordLinkClickInStorage,
   resetMyLinkStorage,
+  subscribeFirestoreLinks,
   subscribeMyLinkStorage,
   updateProfileInStorage,
   type AccentPreset,
@@ -146,6 +147,10 @@ export function LinkProfilePage({
 
   const { profile, links, socialLinks } = snapshot;
   const isDark = profile.themePreset === "dark";
+
+  useEffect(() => {
+    return subscribeFirestoreLinks(profile.userId);
+  }, [profile.userId]);
 
   useEffect(() => {
     if (!hasHydrated) return;

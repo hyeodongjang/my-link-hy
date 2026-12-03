@@ -1,4 +1,14 @@
+import {
+  collection,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+} from "firebase/firestore";
 import { MOCK_LINKS, type LinkCategory, type MockLinkItem } from "@/data/mockLinksApi";
+import { db } from "@/lib/firebase";
 
 export type ThemePreset = "light" | "dark";
 export type AccentPreset = "blue" | "emerald" | "violet" | "orange" | "mono";
@@ -461,12 +471,16 @@ export interface AddLinkInput {
   external?: boolean;
 }
 
-/**
- * Add a new link item for the given user to the in-memory store and notify subscribers.
- */
-export function addLinkToStorage(
+export const FIRESTORE_LINKS_PATH = ["users", "anonymous", "links"] as const;
+
+function getAnonymousLinksCollection() {
+  return collection(db, ...FIRESTORE_LINKS_PATH);
+}
+
+function buildNewLinkItem(
   userId: string,
   input: AddLinkInput,
+  existingLinks: StoredLinkItem[],
 ): StoredLinkItem {
   const now = new Date().toISOString();
   const title = input.title.trim();
@@ -474,14 +488,11 @@ export function addLinkToStorage(
   const subtitle = (input.subtitle ?? "").trim().slice(0, 34);
   const badge = input.badge?.trim();
 
-  const store = typeof window !== "undefined" ? ensureMemoryStore() : null;
-  const existingLinks = store ? store.links : getDefaultLinks();
-
   const maxOrder = existingLinks
     .filter((link) => link.userId === userId)
     .reduce((max, link) => Math.max(max, link.order), 0);
 
-  const newItem: StoredLinkItem = {
+  return {
     id: `link_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     userId,
     title,
@@ -497,13 +508,152 @@ export function addLinkToStorage(
     createdAt: now,
     updatedAt: now,
   };
+}
+
+function upsertLinkInMemory(newItem: StoredLinkItem): void {
+  if (typeof window === "undefined") return;
+  const store = ensureMemoryStore();
+  const exists = store.links.some((link) => link.id === newItem.id);
+  store.links = exists
+    ? store.links.map((link) => (link.id === newItem.id ? newItem : link))
+    : [...store.links, newItem];
+  emitMyLinkChange();
+}
+
+/**
+ * Add a new link item for the given user to the in-memory store and notify subscribers.
+ */
+export function addLinkToStorage(
+  userId: string,
+  input: AddLinkInput,
+): StoredLinkItem {
+  const store = typeof window !== "undefined" ? ensureMemoryStore() : null;
+  const existingLinks = store ? store.links : getDefaultLinks();
+  const newItem = buildNewLinkItem(userId, input, existingLinks);
 
   if (store) {
-    store.links = [...existingLinks, newItem];
-    emitMyLinkChange();
+    upsertLinkInMemory(newItem);
   }
 
   return newItem;
+}
+
+/**
+ * Persist a new link item to Firestore (`users/anonymous/links`) and sync to the in-memory store.
+ */
+export async function addLinkToFirestore(
+  userId: string,
+  input: AddLinkInput,
+): Promise<StoredLinkItem> {
+  const store = typeof window !== "undefined" ? ensureMemoryStore() : null;
+  const existingLinks = store ? store.links : getDefaultLinks();
+  const newItem = buildNewLinkItem(userId, input, existingLinks);
+
+  const linkDocRef = doc(getAnonymousLinksCollection(), newItem.id);
+  await setDoc(linkDocRef, {
+    ...newItem,
+    serverCreatedAt: serverTimestamp(),
+  });
+
+  if (store) {
+    upsertLinkInMemory(newItem);
+  }
+
+  return newItem;
+}
+
+function normalizeFirestoreLink(
+  id: string,
+  data: Record<string, unknown>,
+  fallbackUserId: string,
+): StoredLinkItem | null {
+  const title = typeof data.title === "string" ? data.title.trim() : "";
+  const href = typeof data.href === "string" ? data.href.trim() : "";
+  if (!title || !href) return null;
+
+  const category =
+    data.category === "dev" ||
+    data.category === "project" ||
+    data.category === "contact"
+      ? data.category
+      : "dev";
+
+  const iconType =
+    data.iconType === "compass" ||
+    data.iconType === "github" ||
+    data.iconType === "layers" ||
+    data.iconType === "mail"
+      ? data.iconType
+      : "compass";
+
+  const now = new Date().toISOString();
+
+  return {
+    id,
+    userId: typeof data.userId === "string" && data.userId ? data.userId : fallbackUserId,
+    title,
+    subtitle: typeof data.subtitle === "string" ? data.subtitle : "",
+    href,
+    ...(typeof data.badge === "string" && data.badge.trim()
+      ? { badge: data.badge.trim() }
+      : {}),
+    category,
+    iconType,
+    external: typeof data.external === "boolean" ? data.external : true,
+    order: typeof data.order === "number" ? data.order : 999,
+    isActive: typeof data.isActive === "boolean" ? data.isActive : true,
+    clickCount: typeof data.clickCount === "number" ? data.clickCount : 0,
+    createdAt: typeof data.createdAt === "string" ? data.createdAt : now,
+    updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : now,
+  };
+}
+
+/**
+ * Subscribe to Firestore `users/anonymous/links` and merge remote links into the in-memory store.
+ */
+export function subscribeFirestoreLinks(
+  userId: string = DEFAULT_USER_ID,
+): () => void {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+
+  const linksQuery = query(getAnonymousLinksCollection(), orderBy("order", "asc"));
+
+  return onSnapshot(
+    linksQuery,
+    (snapshot) => {
+      const store = ensureMemoryStore();
+      const remoteLinks: StoredLinkItem[] = [];
+
+      snapshot.forEach((docSnap) => {
+        const parsed = normalizeFirestoreLink(
+          docSnap.id,
+          docSnap.data() as Record<string, unknown>,
+          userId,
+        );
+        if (parsed) {
+          remoteLinks.push(parsed);
+        }
+      });
+
+      const mergedById = new Map<string, StoredLinkItem>();
+      for (const item of store.links) {
+        mergedById.set(item.id, item);
+      }
+      for (const remoteItem of remoteLinks) {
+        mergedById.set(remoteItem.id, remoteItem);
+      }
+
+      store.links = Array.from(mergedById.values()).sort(
+        (a, b) => a.order - b.order,
+      );
+      emitMyLinkChange();
+    },
+    (error) => {
+      console.error("[MyLink] Firestore links subscription error:", error);
+    },
+  );
 }
 
 /**
