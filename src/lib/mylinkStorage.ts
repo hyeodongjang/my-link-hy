@@ -44,13 +44,6 @@ export interface AnalyticsEvent {
   createdAt: string;
 }
 
-export const STORAGE_KEYS = {
-  profiles: "mylink_profiles",
-  links: "mylink_links",
-  socialLinks: "mylink_social_links",
-  analyticsEvents: "mylink_analytics_events",
-} as const;
-
 export const DEFAULT_USER_ID = "user_hanyang_dev";
 export const DEFAULT_USERNAME = "hanyang_dev";
 
@@ -220,68 +213,52 @@ function getDefaultLinks(): StoredLinkItem[] {
   }));
 }
 
-function safeParseJson<T>(raw: string | null): T | null {
-  if (!raw) return null;
-  try {
-    return JSON.parse(raw) as T;
-  } catch {
-    return null;
+interface InMemoryStoreState {
+  profiles: Record<string, ProfileData>;
+  links: StoredLinkItem[];
+  socialLinks: SocialLinkItem[];
+  analyticsEvents: AnalyticsEvent[];
+}
+
+function createInitialMemoryState(): InMemoryStoreState {
+  return {
+    profiles: { [DEFAULT_USER_ID]: { ...DEFAULT_PROFILE } },
+    links: getDefaultLinks(),
+    socialLinks: DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item })),
+    analyticsEvents: [],
+  };
+}
+
+let memoryStore: InMemoryStoreState | null = null;
+
+function ensureMemoryStore(): InMemoryStoreState {
+  if (!memoryStore) {
+    memoryStore = createInitialMemoryState();
   }
+  return memoryStore;
 }
 
 /**
- * Load profile & links from localStorage, seeding with Mock Data if empty.
+ * Load profile & links from the in-memory store, seeding with Mock Data if empty.
  */
 export function loadOrSeedMyLinkData(
   username: string = DEFAULT_USERNAME,
 ): { found: boolean; snapshot: MyLinkStateSnapshot } {
+  const normalizedTarget = normalizeHandle(username);
+
   if (typeof window === "undefined") {
     return {
-      found: username === DEFAULT_USERNAME,
+      found: normalizedTarget === DEFAULT_USERNAME,
       snapshot: {
-        profile: DEFAULT_PROFILE,
+        profile: { ...DEFAULT_PROFILE },
         links: getDefaultLinks(),
-        socialLinks: DEFAULT_SOCIAL_LINKS,
+        socialLinks: DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item })),
       },
     };
   }
 
-  let profilesMap = safeParseJson<Record<string, ProfileData>>(
-    window.localStorage.getItem(STORAGE_KEYS.profiles),
-  );
-
-  if (!profilesMap || Object.keys(profilesMap).length === 0) {
-    profilesMap = { [DEFAULT_USER_ID]: DEFAULT_PROFILE };
-    window.localStorage.setItem(
-      STORAGE_KEYS.profiles,
-      JSON.stringify(profilesMap),
-    );
-  }
-
-  let storedLinks = safeParseJson<StoredLinkItem[]>(
-    window.localStorage.getItem(STORAGE_KEYS.links),
-  );
-  if (!Array.isArray(storedLinks) || storedLinks.length === 0) {
-    storedLinks = getDefaultLinks();
-    window.localStorage.setItem(
-      STORAGE_KEYS.links,
-      JSON.stringify(storedLinks),
-    );
-  }
-
-  let storedSocials = safeParseJson<SocialLinkItem[]>(
-    window.localStorage.getItem(STORAGE_KEYS.socialLinks),
-  );
-  if (!Array.isArray(storedSocials) || storedSocials.length === 0) {
-    storedSocials = DEFAULT_SOCIAL_LINKS;
-    window.localStorage.setItem(
-      STORAGE_KEYS.socialLinks,
-      JSON.stringify(storedSocials),
-    );
-  }
-
-  const normalizedTarget = normalizeHandle(username);
-  const matchedProfile = Object.values(profilesMap).find(
+  const store = ensureMemoryStore();
+  const matchedProfile = Object.values(store.profiles).find(
     (p) => p.username.toLowerCase() === normalizedTarget,
   );
 
@@ -289,18 +266,18 @@ export function loadOrSeedMyLinkData(
     return {
       found: false,
       snapshot: {
-        profile: DEFAULT_PROFILE,
+        profile: { ...DEFAULT_PROFILE },
         links: getDefaultLinks(),
-        socialLinks: DEFAULT_SOCIAL_LINKS,
+        socialLinks: DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item })),
       },
     };
   }
 
-  const userLinks = storedLinks
+  const userLinks = store.links
     .filter((l) => l.userId === matchedProfile.userId)
     .sort((a, b) => a.order - b.order);
 
-  const userSocials = storedSocials
+  const userSocials = store.socialLinks
     .filter((s) => s.userId === matchedProfile.userId && s.isActive)
     .sort((a, b) => a.position - b.position);
 
@@ -325,19 +302,8 @@ let cachedResult: MyLinkLoadResult | null = null;
 
 export function subscribeMyLinkStorage(listener: () => void): () => void {
   listeners.add(listener);
-  if (typeof window === "undefined") {
-    return () => {
-      listeners.delete(listener);
-    };
-  }
-  const onStorage = () => {
-    cachedResult = null;
-    listener();
-  };
-  window.addEventListener("storage", onStorage);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
   };
 }
 
@@ -389,33 +355,29 @@ export function getMyLinkClientSnapshot(
 }
 
 /**
- * Save updated profile settings (such as themePreset or accentColor) to localStorage.
+ * Save updated profile settings (such as themePreset or accentColor) to the in-memory store.
  */
 export function updateProfileInStorage(
   userId: string,
   patch: Partial<ProfileData>,
 ): ProfileData | null {
   if (typeof window === "undefined") return null;
-  const profilesMap =
-    safeParseJson<Record<string, ProfileData>>(
-      window.localStorage.getItem(STORAGE_KEYS.profiles),
-    ) ?? { [DEFAULT_USER_ID]: DEFAULT_PROFILE };
+  const store = ensureMemoryStore();
 
-  const current = profilesMap[userId];
+  const current = store.profiles[userId];
   if (!current) return null;
 
   const updated = { ...current, ...patch };
-  profilesMap[userId] = updated;
-  window.localStorage.setItem(
-    STORAGE_KEYS.profiles,
-    JSON.stringify(profilesMap),
-  );
+  store.profiles = {
+    ...store.profiles,
+    [userId]: updated,
+  };
   emitMyLinkChange();
   return updated;
 }
 
 /**
- * Record a link click in localStorage (optimistic, non-blocking).
+ * Record a link click in the in-memory store (optimistic, non-blocking).
  */
 export function recordLinkClickInStorage(
   profileId: string,
@@ -423,12 +385,9 @@ export function recordLinkClickInStorage(
 ): StoredLinkItem[] {
   if (typeof window === "undefined") return getDefaultLinks();
 
-  const links =
-    safeParseJson<StoredLinkItem[]>(
-      window.localStorage.getItem(STORAGE_KEYS.links),
-    ) ?? getDefaultLinks();
+  const store = ensureMemoryStore();
 
-  const updatedLinks = links.map((link) =>
+  const updatedLinks = store.links.map((link) =>
     link.id === linkId && link.userId === profileId
       ? {
           ...link,
@@ -438,12 +397,7 @@ export function recordLinkClickInStorage(
       : link,
   );
 
-  window.localStorage.setItem(STORAGE_KEYS.links, JSON.stringify(updatedLinks));
-
-  const events =
-    safeParseJson<AnalyticsEvent[]>(
-      window.localStorage.getItem(STORAGE_KEYS.analyticsEvents),
-    ) ?? [];
+  store.links = updatedLinks;
 
   const nextEvent: AnalyticsEvent = {
     id: `evt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -454,10 +408,7 @@ export function recordLinkClickInStorage(
     createdAt: new Date().toISOString(),
   };
 
-  window.localStorage.setItem(
-    STORAGE_KEYS.analyticsEvents,
-    JSON.stringify([...events.slice(-199), nextEvent]),
-  );
+  store.analyticsEvents = [...store.analyticsEvents.slice(-199), nextEvent];
 
   emitMyLinkChange();
 
@@ -477,7 +428,7 @@ export interface AddLinkInput {
 }
 
 /**
- * Add a new link item for the given user to localStorage and notify subscribers.
+ * Add a new link item for the given user to the in-memory store and notify subscribers.
  */
 export function addLinkToStorage(
   userId: string,
@@ -489,12 +440,8 @@ export function addLinkToStorage(
   const subtitle = (input.subtitle ?? "").trim().slice(0, 34);
   const badge = input.badge?.trim();
 
-  const existingLinks =
-    typeof window !== "undefined"
-      ? (safeParseJson<StoredLinkItem[]>(
-          window.localStorage.getItem(STORAGE_KEYS.links),
-        ) ?? getDefaultLinks())
-      : getDefaultLinks();
+  const store = typeof window !== "undefined" ? ensureMemoryStore() : null;
+  const existingLinks = store ? store.links : getDefaultLinks();
 
   const maxOrder = existingLinks
     .filter((link) => link.userId === userId)
@@ -517,9 +464,8 @@ export function addLinkToStorage(
     updatedAt: now,
   };
 
-  if (typeof window !== "undefined") {
-    const nextLinks = [...existingLinks, newItem];
-    window.localStorage.setItem(STORAGE_KEYS.links, JSON.stringify(nextLinks));
+  if (store) {
+    store.links = [...existingLinks, newItem];
     emitMyLinkChange();
   }
 
@@ -527,31 +473,19 @@ export function addLinkToStorage(
 }
 
 /**
- * Reset all MyLink localStorage keys back to initial Mock Data.
+ * Reset all MyLink in-memory store data back to initial Mock Data.
  */
 export function resetMyLinkStorage(): MyLinkStateSnapshot {
-  const defaultLinks = getDefaultLinks();
+  const initialState = createInitialMemoryState();
   if (typeof window !== "undefined") {
-    window.localStorage.setItem(
-      STORAGE_KEYS.profiles,
-      JSON.stringify({ [DEFAULT_USER_ID]: DEFAULT_PROFILE }),
-    );
-    window.localStorage.setItem(
-      STORAGE_KEYS.links,
-      JSON.stringify(defaultLinks),
-    );
-    window.localStorage.setItem(
-      STORAGE_KEYS.socialLinks,
-      JSON.stringify(DEFAULT_SOCIAL_LINKS),
-    );
-    window.localStorage.removeItem(STORAGE_KEYS.analyticsEvents);
+    memoryStore = initialState;
   }
 
   emitMyLinkChange();
 
   return {
-    profile: DEFAULT_PROFILE,
-    links: defaultLinks,
-    socialLinks: DEFAULT_SOCIAL_LINKS,
+    profile: initialState.profiles[DEFAULT_USER_ID],
+    links: initialState.links,
+    socialLinks: initialState.socialLinks,
   };
 }
