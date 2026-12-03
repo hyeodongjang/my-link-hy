@@ -2,7 +2,7 @@
 
 import { useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Compass, Layers, Mail, Plus, X } from "lucide-react";
+import { Compass, Layers, Loader2, Mail, Plus, X } from "lucide-react";
 import { useForm, type FieldErrors } from "react-hook-form";
 import { z } from "zod";
 import { SocialIcon } from "@/components/SocialIcon";
@@ -16,12 +16,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { LinkCategory } from "@/data/mockLinksApi";
 import {
   CATEGORY_LABELS,
   addLinkToFirestore,
   checkDuplicateLinkInStorage,
   isValidHttpUrl,
+  type LinkCategory,
   type StoredLinkItem,
 } from "@/lib/mylinkStorage";
 
@@ -577,10 +577,17 @@ export function AddLinkDialog({ userId, onAdded }: AddLinkDialogProps) {
                   e.preventDefault();
                 }
               }}
-              className="h-11 flex-1 rounded-[14px] text-[14px] font-bold text-white hover:opacity-92 disabled:opacity-60"
+              className="h-11 flex-1 gap-1.5 rounded-[14px] text-[14px] font-bold text-white hover:opacity-92 disabled:opacity-60"
               style={{ backgroundColor: "var(--mylink-accent, var(--blue-500))" }}
             >
-              {isSubmitting ? "저장 중..." : "링크 추가하기"}
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                  <span>저장 중...</span>
+                </>
+              ) : (
+                "링크 추가하기"
+              )}
             </Button>
           </div>
         </form>

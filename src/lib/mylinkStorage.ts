@@ -7,8 +7,9 @@ import {
   serverTimestamp,
   setDoc,
 } from "firebase/firestore";
-import { MOCK_LINKS, type LinkCategory, type MockLinkItem } from "@/data/mockLinksApi";
 import { db } from "@/lib/firebase";
+
+export type LinkCategory = "dev" | "contact" | "project";
 
 export type ThemePreset = "light" | "dark";
 export type AccentPreset = "blue" | "emerald" | "violet" | "orange" | "mono";
@@ -117,14 +118,30 @@ export const DEFAULT_SOCIAL_LINKS: SocialLinkItem[] = [
   },
 ];
 
-export interface StoredLinkItem extends MockLinkItem {
+export interface StoredLinkItem {
+  id: string;
   userId: string;
+  title: string;
+  subtitle: string;
+  href: string;
+  badge?: string;
+  category: LinkCategory;
+  iconType: "github" | "mail" | "compass" | "layers";
+  external?: boolean;
+  emailAddress?: string;
+  order: number;
+  isActive: boolean;
+  clickCount: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface MyLinkStateSnapshot {
   profile: ProfileData;
   links: StoredLinkItem[];
   socialLinks: SocialLinkItem[];
+  isLoadingLinks: boolean;
+  linksError: string | null;
 }
 
 export const CATEGORY_LABELS: Record<"all" | LinkCategory, string> = {
@@ -227,8 +244,12 @@ export function checkDuplicateLinkInStorage(
   href: string,
 ): { duplicateTitle: boolean; duplicateHref: boolean } {
   const links =
-    typeof window !== "undefined" ? ensureMemoryStore().links : getDefaultLinks();
-  const userLinks = links.filter((link) => link.userId === userId);
+    typeof window !== "undefined" ? ensureMemoryStore().links : [];
+  const userLinks = links.filter(
+    (link) =>
+      link.userId === userId ||
+      (userId === DEFAULT_USER_ID && link.userId === "anonymous"),
+  );
   const normalizedTitle = title.trim().toLowerCase();
   const normalizedHref = normalizeComparableUrl(href);
 
@@ -250,11 +271,45 @@ export function normalizeHandle(rawHandle: string): string {
   return decoded.startsWith("@") ? decoded.slice(1) : decoded;
 }
 
-function getDefaultLinks(): StoredLinkItem[] {
-  return MOCK_LINKS.map((item) => ({
-    ...item,
-    userId: DEFAULT_USER_ID,
-  }));
+function toTimestampMs(value: unknown): number {
+  if (typeof value === "string") {
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (value && typeof value === "object") {
+    const maybeTimestamp = value as {
+      toDate?: () => Date;
+      seconds?: number;
+    };
+    if (typeof maybeTimestamp.toDate === "function") {
+      return maybeTimestamp.toDate().getTime();
+    }
+    if (typeof maybeTimestamp.seconds === "number") {
+      return maybeTimestamp.seconds * 1000;
+    }
+  }
+  return 0;
+}
+
+function toIsoDateString(value: unknown, fallback: string): string {
+  if (typeof value === "string" && value.trim()) {
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? value : new Date(ms).toISOString();
+  }
+  const ms = toTimestampMs(value);
+  return ms > 0 ? new Date(ms).toISOString() : fallback;
+}
+
+export function compareLinksByCreatedAtDesc(
+  a: Pick<StoredLinkItem, "createdAt" | "order">,
+  b: Pick<StoredLinkItem, "createdAt" | "order">,
+): number {
+  const diff = toTimestampMs(b.createdAt) - toTimestampMs(a.createdAt);
+  if (diff !== 0) return diff;
+  return a.order - b.order;
 }
 
 interface InMemoryStoreState {
@@ -262,14 +317,18 @@ interface InMemoryStoreState {
   links: StoredLinkItem[];
   socialLinks: SocialLinkItem[];
   analyticsEvents: AnalyticsEvent[];
+  isLoadingLinks: boolean;
+  linksError: string | null;
 }
 
 function createInitialMemoryState(): InMemoryStoreState {
   return {
     profiles: { [DEFAULT_USER_ID]: { ...DEFAULT_PROFILE } },
-    links: getDefaultLinks(),
+    links: [],
     socialLinks: DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item })),
     analyticsEvents: [],
+    isLoadingLinks: true,
+    linksError: null,
   };
 }
 
@@ -295,8 +354,10 @@ export function loadOrSeedMyLinkData(
       found: normalizedTarget === DEFAULT_USERNAME,
       snapshot: {
         profile: { ...DEFAULT_PROFILE },
-        links: getDefaultLinks(),
+        links: [],
         socialLinks: DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item })),
+        isLoadingLinks: true,
+        linksError: null,
       },
     };
   }
@@ -311,15 +372,21 @@ export function loadOrSeedMyLinkData(
       found: false,
       snapshot: {
         profile: { ...DEFAULT_PROFILE },
-        links: getDefaultLinks(),
+        links: [],
         socialLinks: DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item })),
+        isLoadingLinks: false,
+        linksError: null,
       },
     };
   }
 
   const userLinks = store.links
-    .filter((l) => l.userId === matchedProfile.userId)
-    .sort((a, b) => a.order - b.order);
+    .filter(
+      (l) =>
+        l.userId === matchedProfile.userId ||
+        (matchedProfile.userId === DEFAULT_USER_ID && l.userId === "anonymous"),
+    )
+    .sort(compareLinksByCreatedAtDesc);
 
   const userSocials = store.socialLinks
     .filter((s) => s.userId === matchedProfile.userId && s.isActive)
@@ -331,6 +398,8 @@ export function loadOrSeedMyLinkData(
       profile: matchedProfile,
       links: userLinks,
       socialLinks: userSocials,
+      isLoadingLinks: store.isLoadingLinks,
+      linksError: store.linksError,
     },
   };
 }
@@ -360,11 +429,10 @@ function emitMyLinkChange(): void {
 
 const SERVER_FALLBACK_SNAPSHOT: MyLinkStateSnapshot = {
   profile: DEFAULT_PROFILE,
-  links: MOCK_LINKS.map((item) => ({
-    ...item,
-    userId: DEFAULT_USER_ID,
-  })),
+  links: [],
   socialLinks: DEFAULT_SOCIAL_LINKS,
+  isLoadingLinks: true,
+  linksError: null,
 };
 
 const SERVER_FOUND_RESULT: MyLinkLoadResult = {
@@ -427,12 +495,14 @@ export function recordLinkClickInStorage(
   profileId: string,
   linkId: string,
 ): StoredLinkItem[] {
-  if (typeof window === "undefined") return getDefaultLinks();
+  if (typeof window === "undefined") return [];
 
   const store = ensureMemoryStore();
 
   const updatedLinks = store.links.map((link) =>
-    link.id === linkId && link.userId === profileId
+    link.id === linkId &&
+    (link.userId === profileId ||
+      (profileId === DEFAULT_USER_ID && link.userId === "anonymous"))
       ? {
           ...link,
           clickCount: (link.clickCount ?? 0) + 1,
@@ -458,7 +528,7 @@ export function recordLinkClickInStorage(
 
   return updatedLinks
     .filter((l) => l.userId === profileId)
-    .sort((a, b) => a.order - b.order);
+    .sort(compareLinksByCreatedAtDesc);
 }
 
 export interface AddLinkInput {
@@ -514,9 +584,12 @@ function upsertLinkInMemory(newItem: StoredLinkItem): void {
   if (typeof window === "undefined") return;
   const store = ensureMemoryStore();
   const exists = store.links.some((link) => link.id === newItem.id);
-  store.links = exists
+  const nextLinks = exists
     ? store.links.map((link) => (link.id === newItem.id ? newItem : link))
-    : [...store.links, newItem];
+    : [newItem, ...store.links];
+  store.links = nextLinks.sort(compareLinksByCreatedAtDesc);
+  store.isLoadingLinks = false;
+  store.linksError = null;
   emitMyLinkChange();
 }
 
@@ -528,7 +601,7 @@ export function addLinkToStorage(
   input: AddLinkInput,
 ): StoredLinkItem {
   const store = typeof window !== "undefined" ? ensureMemoryStore() : null;
-  const existingLinks = store ? store.links : getDefaultLinks();
+  const existingLinks = store ? store.links : [];
   const newItem = buildNewLinkItem(userId, input, existingLinks);
 
   if (store) {
@@ -546,7 +619,7 @@ export async function addLinkToFirestore(
   input: AddLinkInput,
 ): Promise<StoredLinkItem> {
   const store = typeof window !== "undefined" ? ensureMemoryStore() : null;
-  const existingLinks = store ? store.links : getDefaultLinks();
+  const existingLinks = store ? store.links : [];
   const newItem = buildNewLinkItem(userId, input, existingLinks);
 
   const linkDocRef = doc(getAnonymousLinksCollection(), newItem.id);
@@ -586,7 +659,11 @@ function normalizeFirestoreLink(
       ? data.iconType
       : "compass";
 
-  const now = new Date().toISOString();
+  const createdAt = toIsoDateString(
+    data.createdAt ?? data.serverCreatedAt,
+    new Date(0).toISOString(),
+  );
+  const updatedAt = toIsoDateString(data.updatedAt ?? data.serverCreatedAt, createdAt);
 
   return {
     id,
@@ -603,22 +680,39 @@ function normalizeFirestoreLink(
     order: typeof data.order === "number" ? data.order : 999,
     isActive: typeof data.isActive === "boolean" ? data.isActive : true,
     clickCount: typeof data.clickCount === "number" ? data.clickCount : 0,
-    createdAt: typeof data.createdAt === "string" ? data.createdAt : now,
-    updatedAt: typeof data.updatedAt === "string" ? data.updatedAt : now,
+    createdAt,
+    updatedAt,
   };
 }
 
+export interface SubscribeFirestoreLinksOptions {
+  onLoaded?: () => void;
+  onError?: (error: unknown) => void;
+}
+
 /**
- * Subscribe to Firestore `users/anonymous/links` and merge remote links into the in-memory store.
+ * Subscribe to Firestore `users/anonymous/links` and replace local links with remote data.
  */
 export function subscribeFirestoreLinks(
   userId: string = DEFAULT_USER_ID,
+  options?: SubscribeFirestoreLinksOptions,
 ): () => void {
   if (typeof window === "undefined") {
     return () => {};
   }
 
-  const linksQuery = query(getAnonymousLinksCollection(), orderBy("order", "asc"));
+  let hasSettled = false;
+  const markSettled = (err?: unknown) => {
+    if (hasSettled) return;
+    hasSettled = true;
+    if (err) {
+      options?.onError?.(err);
+    } else {
+      options?.onLoaded?.();
+    }
+  };
+
+  const linksQuery = query(getAnonymousLinksCollection(), orderBy("createdAt", "desc"));
 
   return onSnapshot(
     linksQuery,
@@ -637,39 +731,39 @@ export function subscribeFirestoreLinks(
         }
       });
 
-      const mergedById = new Map<string, StoredLinkItem>();
-      for (const item of store.links) {
-        mergedById.set(item.id, item);
-      }
-      for (const remoteItem of remoteLinks) {
-        mergedById.set(remoteItem.id, remoteItem);
-      }
-
-      store.links = Array.from(mergedById.values()).sort(
-        (a, b) => a.order - b.order,
-      );
+      store.links = remoteLinks.sort(compareLinksByCreatedAtDesc);
+      store.isLoadingLinks = false;
+      store.linksError = null;
       emitMyLinkChange();
+      markSettled();
     },
     (error) => {
       console.error("[MyLink] Firestore links subscription error:", error);
+      const store = ensureMemoryStore();
+      store.isLoadingLinks = false;
+      store.linksError = "링크 목록을 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+      emitMyLinkChange();
+      markSettled(error);
     },
   );
 }
 
 /**
- * Reset all MyLink in-memory store data back to initial Mock Data.
+ * Reset profile appearance settings while keeping Firestore-synced links intact.
  */
 export function resetMyLinkStorage(): MyLinkStateSnapshot {
-  const initialState = createInitialMemoryState();
-  if (typeof window !== "undefined") {
-    memoryStore = initialState;
-  }
+  const store = ensureMemoryStore();
+  store.profiles = { [DEFAULT_USER_ID]: { ...DEFAULT_PROFILE } };
+  store.socialLinks = DEFAULT_SOCIAL_LINKS.map((item) => ({ ...item }));
+  store.analyticsEvents = [];
 
   emitMyLinkChange();
 
   return {
-    profile: initialState.profiles[DEFAULT_USER_ID],
-    links: initialState.links,
-    socialLinks: initialState.socialLinks,
+    profile: store.profiles[DEFAULT_USER_ID],
+    links: store.links,
+    socialLinks: store.socialLinks,
+    isLoadingLinks: store.isLoadingLinks,
+    linksError: store.linksError,
   };
 }

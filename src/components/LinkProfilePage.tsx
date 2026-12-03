@@ -14,9 +14,9 @@ import {
   Compass,
   FolderKanban,
   Layers,
+  Loader2,
   Mail,
   Moon,
-  RotateCcw,
   Search,
   Share2,
   Sun,
@@ -30,20 +30,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import type { LinkCategory } from "@/data/mockLinksApi";
 import {
   ACCENT_PRESETS,
   CATEGORY_LABELS,
   DEFAULT_PROFILE,
+  compareLinksByCreatedAtDesc,
   getMyLinkClientSnapshot,
   getMyLinkServerSnapshot,
   isSafeHref,
   recordLinkClickInStorage,
-  resetMyLinkStorage,
   subscribeFirestoreLinks,
   subscribeMyLinkStorage,
   updateProfileInStorage,
   type AccentPreset,
+  type LinkCategory,
 } from "@/lib/mylinkStorage";
 
 interface LinkProfilePageProps {
@@ -145,7 +145,7 @@ export function LinkProfilePage({
     };
   }, []);
 
-  const { profile, links, socialLinks } = snapshot;
+  const { profile, links, socialLinks, isLoadingLinks, linksError } = snapshot;
   const isDark = profile.themePreset === "dark";
 
   useEffect(() => {
@@ -171,7 +171,7 @@ export function LinkProfilePage({
     () =>
       links
         .filter((item) => item.isActive && isSafeHref(item.href))
-        .sort((a, b) => a.order - b.order),
+        .sort(compareLinksByCreatedAtDesc),
     [links],
   );
 
@@ -238,13 +238,6 @@ export function LinkProfilePage({
 
   const handleLinkClick = (linkId: string) => {
     recordLinkClickInStorage(profile.userId, linkId);
-  };
-
-  const handleResetDemo = () => {
-    resetMyLinkStorage();
-    setSelectedCategory("all");
-    setSearchQuery("");
-    showToast("기본 링크 목록으로 초기화했어요");
   };
 
   const handleLinkAdded = (createdCategory: LinkCategory) => {
@@ -353,6 +346,16 @@ export function LinkProfilePage({
                 <Badge variant="accent" size="md">
                   {filteredLinks.length}개
                 </Badge>
+                {isLoadingLinks && (
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className="inline-flex items-center gap-1 text-[12px] font-medium text-[var(--grey-500)]"
+                  >
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                    <span>불러오는 중</span>
+                  </span>
+                )}
               </div>
               <AddLinkDialog
                 userId={profile.userId}
@@ -421,7 +424,32 @@ export function LinkProfilePage({
             </div>
 
             {/* Active Links List */}
-            {filteredLinks.length === 0 ? (
+            {isLoadingLinks ? (
+              <ul
+                className="mt-4 flex flex-col gap-2.5"
+                aria-label="링크 목록 불러오는 중"
+                aria-busy="true"
+              >
+                {[0, 1, 2].map((idx) => (
+                  <li
+                    key={idx}
+                    className="h-[72px] animate-pulse rounded-[16px] border border-[var(--grey-200)] bg-[var(--grey-50)]"
+                  />
+                ))}
+              </ul>
+            ) : linksError ? (
+              <ul className="mt-4 flex flex-col gap-2.5" aria-label="링크 목록 오류">
+                <li className="rounded-[16px] border border-dashed border-[var(--grey-200)] px-4 py-8 text-center text-[14px] text-[var(--grey-600)]">
+                  {linksError}
+                </li>
+              </ul>
+            ) : activeLinks.length === 0 ? (
+              <ul className="mt-4 flex flex-col gap-2.5" aria-label="등록된 링크 없음">
+                <li className="rounded-[16px] border border-dashed border-[var(--grey-200)] px-4 py-8 text-center text-[14px] text-[var(--grey-600)]">
+                  아직 등록된 링크가 없어요. 상단의 &apos;링크 추가&apos; 버튼으로 첫 링크를 등록해 보세요.
+                </li>
+              </ul>
+            ) : filteredLinks.length === 0 ? (
               <ul className="mt-4 flex flex-col gap-2.5" aria-label="활성 링크 목록">
                 <li className="rounded-[16px] border border-dashed border-[var(--grey-200)] px-4 py-8 text-center text-[14px] text-[var(--grey-600)]">
                   검색어와 일치하는 링크를 찾지 못했어요.
@@ -631,17 +659,6 @@ export function LinkProfilePage({
 
           <div className="flex items-center gap-3 text-[12px] text-[var(--grey-500)]">
             <span>© 2026 MyLink · @{profile.username}</span>
-            <span aria-hidden="true">·</span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              onClick={handleResetDemo}
-              className="h-auto gap-1 px-1 py-0.5 font-medium text-[var(--grey-600)] underline-offset-2 hover:bg-transparent hover:text-[var(--grey-900)] hover:underline"
-            >
-              <RotateCcw className="size-3" strokeWidth={1.8} aria-hidden="true" />
-              <span>기본 데이터로 초기화</span>
-            </Button>
           </div>
         </footer>
       </main>
