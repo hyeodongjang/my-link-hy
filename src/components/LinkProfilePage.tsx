@@ -13,6 +13,8 @@ import {
   Compass,
   Layers,
   Loader2,
+  Lock,
+  LogOut,
   Mail,
   Moon,
   Search,
@@ -20,6 +22,7 @@ import {
   Sun,
 } from "lucide-react";
 import { AddLinkDialog } from "@/components/AddLinkDialog";
+import { DeleteLinkDialog } from "@/components/DeleteLinkDialog";
 import { DynamicLucideIcon } from "@/components/DynamicLucideIcon";
 import { EmailModalTrigger } from "@/components/EmailModalTrigger";
 import { LinkItemCard } from "@/components/LinkItemCard";
@@ -32,25 +35,56 @@ import { Input } from "@/components/ui/input";
 import {
   ACCENT_PRESETS,
   DEFAULT_PROFILE,
+  clearAuthenticatedWorkspace,
   compareLinksByCreatedAtDesc,
   getActiveCategoryOptions,
-  getActiveIconOptions,
   getMyLinkClientSnapshot,
   getMyLinkServerSnapshot,
   isSafeHref,
   recordLinkClickInStorage,
   subscribeFirestoreWorkspace,
   subscribeMyLinkStorage,
+  syncAuthenticatedUserProfile,
   updateProfileInStorage,
   type AccentPreset,
   type LinkCategory,
+  type StoredLinkItem,
 } from "@/lib/mylinkStorage";
+import { useFirebaseAuth } from "@/lib/useFirebaseAuth";
 
 interface LinkProfilePageProps {
   username?: string;
 }
 
 const emptySubscribe = () => () => {};
+
+function GoogleLogoIcon({ className = "size-4" }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.3 0 6.08-1.09 8.1-2.96l-3.88-3.05c-1.08.72-2.45 1.16-4.22 1.16-3.24 0-5.99-2.19-6.97-5.13H1.03v3.14C3.04 21.14 7.21 24 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.03 14.02A7.18 7.18 0 0 1 4.65 12c0-.7.13-1.38.38-2.02V6.84H1.03A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.03 5.16l4-3.14Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.8 0 3.41.62 4.68 1.84l3.51-3.51C18.07 1.19 15.3 0 12 0 7.21 0 3.04 2.86 1.03 6.84l4 3.14C6.01 6.94 8.76 4.75 12 4.75Z"
+      />
+    </svg>
+  );
+}
 
 const STACK_ITEMS = [
   {
@@ -119,7 +153,18 @@ export function LinkProfilePage({
   const [searchQuery, setSearchQuery] = useState("");
   const [isSmallMobile, setIsSmallMobile] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [editingLinkId, setEditingLinkId] = useState<string | null>(null);
+  const [deletingLink, setDeletingLink] = useState<StoredLinkItem | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const {
+    user,
+    isAuthLoading,
+    isSigningIn,
+    authError,
+    signInWithGoogle,
+    signOutUser,
+    clearAuthError,
+  } = useFirebaseAuth();
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(max-width: 639px)");
@@ -141,8 +186,30 @@ export function LinkProfilePage({
   const isDark = profile.themePreset === "dark";
 
   useEffect(() => {
-    return subscribeFirestoreWorkspace(profile.userId);
-  }, [profile.userId]);
+    if (isAuthLoading) return;
+
+    if (!user) {
+      clearAuthenticatedWorkspace();
+      return;
+    }
+
+    syncAuthenticatedUserProfile({
+      uid: user.uid,
+      displayName: user.displayName,
+      email: user.email,
+      photoURL: user.photoURL,
+    });
+
+    return subscribeFirestoreWorkspace(user.uid);
+  }, [isAuthLoading, user]);
+
+  useEffect(() => {
+    if (!authError) return;
+    const timerId = window.setTimeout(() => {
+      clearAuthError();
+    }, 2600);
+    return () => window.clearTimeout(timerId);
+  }, [authError, clearAuthError]);
 
   useEffect(() => {
     if (!hasHydrated) return;
@@ -161,11 +228,6 @@ export function LinkProfilePage({
 
   const activeCategoryOptions = useMemo(
     () => getActiveCategoryOptions(snapshot),
-    [snapshot],
-  );
-
-  const activeIconOptions = useMemo(
-    () => getActiveIconOptions(snapshot),
     [snapshot],
   );
 
@@ -277,6 +339,37 @@ export function LinkProfilePage({
     showToast("새 링크를 추가했어요");
   };
 
+  const handleEditSaved = (updated: StoredLinkItem) => {
+    setEditingLinkId(null);
+    if (selectedCategory !== "all" && selectedCategory !== updated.category) {
+      setSelectedCategory("all");
+    }
+    showToast("링크를 수정했어요");
+  };
+
+  const handleLinkDeleted = (deleted: StoredLinkItem) => {
+    if (editingLinkId === deleted.id) {
+      setEditingLinkId(null);
+    }
+    showToast("링크를 삭제했어요");
+  };
+
+  const handleGoogleSignIn = async () => {
+    const signedInUser = await signInWithGoogle();
+    if (signedInUser) {
+      showToast(`${signedInUser.displayName || "Google 계정"}으로 로그인했어요`);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setEditingLinkId(null);
+    setDeletingLink(null);
+    setSearchQuery("");
+    setSelectedCategory("all");
+    await signOutUser();
+    showToast("로그아웃했어요");
+  };
+
   if (hasHydrated && !profileFound) {
     return (
       <div className="flex min-h-dvh flex-col items-center justify-center bg-[var(--grey-background)] px-4 py-12">
@@ -335,31 +428,152 @@ export function LinkProfilePage({
               )}
             </Button>
 
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleCopyProfileUrl}
-              className="h-9 shrink-0 gap-1 rounded-full border-[var(--grey-200)] bg-[var(--white)] px-2.5 text-[12px] font-semibold whitespace-nowrap text-[var(--grey-800)] hover:bg-[var(--grey-100)] sm:gap-1.5 sm:px-3.5 sm:text-[13px]"
-            >
-              <Share2 className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-              <span className="md:hidden">공유</span>
-              <span className="hidden md:inline">URL 복사</span>
-            </Button>
+            {isAuthLoading ? (
+              <span
+                role="status"
+                aria-live="polite"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--grey-200)] bg-[var(--white)] px-3 text-[12px] font-medium text-[var(--grey-500)]"
+              >
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                <span className="hidden sm:inline">확인 중</span>
+              </span>
+            ) : user ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleCopyProfileUrl}
+                  className="h-9 shrink-0 gap-1 rounded-full border-[var(--grey-200)] bg-[var(--white)] px-2.5 text-[12px] font-semibold whitespace-nowrap text-[var(--grey-800)] hover:bg-[var(--grey-100)] sm:gap-1.5 sm:px-3.5 sm:text-[13px]"
+                >
+                  <Share2 className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                  <span className="md:hidden">공유</span>
+                  <span className="hidden md:inline">URL 복사</span>
+                </Button>
 
-            <EmailModalTrigger
-              email={profile.email}
-              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-[var(--mylink-accent)] px-2.5 text-[12px] font-semibold whitespace-nowrap text-white transition-opacity duration-[120ms] hover:opacity-92 sm:gap-1.5 sm:px-3.5 sm:text-[13px]"
-            >
-              <Mail className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-              <span className="md:hidden">문의</span>
-              <span className="hidden md:inline">문의하기</span>
-            </EmailModalTrigger>
+                <EmailModalTrigger
+                  email={profile.email}
+                  className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full bg-[var(--mylink-accent)] px-2.5 text-[12px] font-semibold whitespace-nowrap text-white transition-opacity duration-[120ms] hover:opacity-92 sm:gap-1.5 sm:px-3.5 sm:text-[13px]"
+                >
+                  <Mail className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
+                  <span className="md:hidden">문의</span>
+                  <span className="hidden md:inline">문의하기</span>
+                </EmailModalTrigger>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleSignOut}
+                  aria-label="로그아웃"
+                  title={`${profile.nickname} 로그아웃`}
+                  className="h-9 shrink-0 gap-1.5 rounded-full border-[var(--grey-200)] bg-[var(--white)] px-2.5 text-[12px] font-semibold whitespace-nowrap text-[var(--grey-700)] hover:bg-[var(--grey-100)] sm:px-3 sm:text-[13px]"
+                >
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="size-5 shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span
+                      aria-hidden="true"
+                      className="flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-[var(--mylink-accent)]"
+                      style={{ backgroundColor: "var(--mylink-accent-weak)" }}
+                    >
+                      {profile.avatarInitials.slice(0, 1)}
+                    </span>
+                  )}
+                  <span className="hidden max-w-[84px] truncate md:inline">
+                    {profile.nickname}
+                  </span>
+                  <LogOut className="size-3.5 shrink-0 text-[var(--grey-500)]" strokeWidth={2} aria-hidden="true" />
+                  <span className="sm:hidden">로그아웃</span>
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleGoogleSignIn}
+                disabled={isSigningIn}
+                className="h-9 shrink-0 gap-1.5 rounded-full border-[var(--grey-200)] bg-[var(--white)] px-3 text-[12px] font-semibold whitespace-nowrap text-[var(--grey-800)] hover:bg-[var(--grey-100)] sm:px-3.5 sm:text-[13px]"
+              >
+                {isSigningIn ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <GoogleLogoIcon className="size-3.5 shrink-0" />
+                )}
+                <span className="sm:hidden">로그인</span>
+                <span className="hidden sm:inline">Google 로그인</span>
+              </Button>
+            )}
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="mx-auto w-full flex-1 px-4 py-6 md:max-w-[560px] md:px-0 md:py-10 lg:max-w-[520px]">
+      {!hasHydrated || isAuthLoading ? (
+        <main className="mx-auto flex w-full flex-1 flex-col items-center justify-center px-4 py-12 md:max-w-[560px] md:px-0 lg:max-w-[520px]">
+          <Card className="w-full px-5 py-10 text-center">
+            <CardContent className="flex flex-col items-center p-0">
+              <div
+                className="flex size-14 items-center justify-center rounded-full text-[var(--mylink-accent)]"
+                style={{ backgroundColor: "var(--mylink-accent-weak)" }}
+              >
+                <Loader2 className="size-6 animate-spin" aria-hidden="true" />
+              </div>
+              <p className="mt-4 text-[15px] font-medium text-[var(--grey-600)]">
+                로그인 상태를 확인하고 있어요...
+              </p>
+            </CardContent>
+          </Card>
+        </main>
+      ) : !user ? (
+        <main className="mx-auto flex w-full flex-1 flex-col justify-center px-4 py-10 md:max-w-[560px] md:px-0 lg:max-w-[520px]">
+          <Card className="px-5 py-8 text-center sm:px-7 sm:py-10">
+            <CardContent className="flex flex-col items-center p-0">
+              <div
+                className="flex size-16 items-center justify-center rounded-full text-[var(--mylink-accent)]"
+                style={{ backgroundColor: "var(--mylink-accent-weak)" }}
+                aria-hidden="true"
+              >
+                <Lock className="size-7" strokeWidth={1.9} />
+              </div>
+
+              <h1 className="mt-5 text-[22px] font-bold leading-[1.35] tracking-[-0.02em] text-[var(--grey-900)]">
+                로그인 후 나만의 링크를 관리하세요
+              </h1>
+
+              <p className="mt-2.5 max-w-[360px] break-keep text-[15px] leading-[1.55] text-[var(--grey-600)]">
+                Google 계정으로 로그인하면 내 계정에 연결된 프로필과 링크 목록을 바로 사용할 수 있어요.
+              </p>
+
+              <Button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={isSigningIn}
+                className="mt-7 flex h-12 w-full items-center justify-center gap-2.5 rounded-[14px] bg-[var(--mylink-accent)] px-5 text-[15px] font-semibold text-white transition-opacity duration-[120ms] hover:opacity-92 disabled:opacity-60"
+              >
+                {isSigningIn ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <span className="flex size-5 items-center justify-center rounded-full bg-white">
+                    <GoogleLogoIcon className="size-3.5" />
+                  </span>
+                )}
+                <span>
+                  {isSigningIn ? "Google 계정 연결 중..." : "Google 계정으로 로그인하기"}
+                </span>
+              </Button>
+            </CardContent>
+          </Card>
+
+          <footer className="mt-6 text-center text-[12px] text-[var(--grey-500)]">
+            <span>© 2026 MyLink</span>
+          </footer>
+        </main>
+      ) : (
+        <main className="mx-auto w-full flex-1 px-4 py-6 md:max-w-[560px] md:px-0 md:py-10 lg:max-w-[520px]">
         <Card className="px-4 py-5 sm:p-5 md:p-7">
           <CardContent className="p-0">
             <ProfileHeader profile={profile} socialLinks={socialLinks} />
@@ -389,7 +603,6 @@ export function LinkProfilePage({
               <AddLinkDialog
                 userId={profile.userId}
                 categories={activeCategoryOptions}
-                iconOptions={activeIconOptions}
                 links={links}
                 onAdded={(item) => handleLinkAdded(item.category)}
               />
@@ -425,7 +638,7 @@ export function LinkProfilePage({
 
                 {/* Category Filter Chips */}
                 <div
-                  className="mt-3 flex flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:gap-1.5"
+                  className="relative z-10 -mx-1 -mb-1 mt-2 flex flex-nowrap items-center gap-1 overflow-x-auto px-1 py-1 whitespace-nowrap [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:gap-1.5 sm:overflow-visible"
                   role="group"
                   aria-label="링크 카테고리 필터"
                 >
@@ -520,6 +733,14 @@ export function LinkProfilePage({
                             item={item}
                             onSelect={handleLinkClick}
                             onCopy={showToast}
+                            isEditing={editingLinkId === item.id}
+                            userId={profile.userId}
+                            categories={activeCategoryOptions}
+                            links={links}
+                            onEditStart={(target) => setEditingLinkId(target.id)}
+                            onEditCancel={() => setEditingLinkId(null)}
+                            onEditSaved={handleEditSaved}
+                            onDeleteRequest={(target) => setDeletingLink(target)}
                           />
                         </li>
                       ))}
@@ -535,6 +756,14 @@ export function LinkProfilePage({
                       item={item}
                       onSelect={handleLinkClick}
                       onCopy={showToast}
+                      isEditing={editingLinkId === item.id}
+                      userId={profile.userId}
+                      categories={activeCategoryOptions}
+                      links={links}
+                      onEditStart={(target) => setEditingLinkId(target.id)}
+                      onEditCancel={() => setEditingLinkId(null)}
+                      onEditSaved={handleEditSaved}
+                      onDeleteRequest={(target) => setDeletingLink(target)}
                     />
                   </li>
                 ))}
@@ -699,9 +928,17 @@ export function LinkProfilePage({
             <span>© 2026 MyLink · @{profile.username}</span>
           </div>
         </footer>
-      </main>
+        </main>
+      )}
 
-      <TdsToast message={toastMessage} />
+      <DeleteLinkDialog
+        item={deletingLink}
+        onOpenChange={(open) => {
+          if (!open) setDeletingLink(null);
+        }}
+        onDeleted={handleLinkDeleted}
+      />
+      <TdsToast message={toastMessage ?? authError} />
     </div>
   );
 }

@@ -1,3 +1,7 @@
+"use client";
+
+import { useState } from "react";
+import { Mail } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { SocialIcon } from "@/components/SocialIcon";
 import {
@@ -12,15 +16,33 @@ interface ProfileHeaderProps {
 }
 
 export function ProfileHeader({ profile, socialLinks }: ProfileHeaderProps) {
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const avatarSrc =
+    profile.avatarUrl && profile.avatarUrl !== failedAvatarUrl
+      ? profile.avatarUrl
+      : null;
+
   return (
     <div className="flex flex-col items-center text-center">
-      <div
-        className="flex size-[88px] items-center justify-center rounded-full text-[26px] font-bold tracking-[-0.02em] text-[var(--mylink-accent)] md:size-[96px]"
-        style={{ backgroundColor: "var(--mylink-accent-weak)" }}
-        aria-hidden="true"
-      >
-        {profile.avatarInitials}
-      </div>
+      {avatarSrc ? (
+        <div className="size-[88px] overflow-hidden rounded-full border border-[var(--grey-200)] bg-[var(--grey-100)] md:size-[96px]">
+          <img
+            src={avatarSrc}
+            alt={`${profile.nickname} 프로필 사진`}
+            referrerPolicy="no-referrer"
+            onError={() => setFailedAvatarUrl(avatarSrc)}
+            className="size-full object-cover"
+          />
+        </div>
+      ) : (
+        <div
+          className="flex size-[88px] items-center justify-center rounded-full text-[26px] font-bold tracking-[-0.02em] text-[var(--mylink-accent)] md:size-[96px]"
+          style={{ backgroundColor: "var(--mylink-accent-weak)" }}
+          aria-hidden="true"
+        >
+          {profile.avatarInitials}
+        </div>
+      )}
 
       <h1 className="mt-4 text-[24px] font-bold leading-[1.3] tracking-[-0.02em] text-[var(--grey-900)]">
         {profile.nickname}
@@ -30,7 +52,14 @@ export function ProfileHeader({ profile, socialLinks }: ProfileHeaderProps) {
         @{profile.username}
       </Badge>
 
-      <p className="mt-3 max-w-[380px] text-[15px] leading-[1.5] text-[var(--grey-600)]">
+      {profile.email && (
+        <p className="mt-2 inline-flex items-center gap-1 text-[13px] font-medium text-[var(--grey-500)]">
+          <Mail className="size-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+          <span>{profile.email}</span>
+        </p>
+      )}
+
+      <p className="mt-2.5 max-w-[380px] text-[15px] leading-[1.5] text-[var(--grey-600)]">
         {profile.bio}
       </p>
 

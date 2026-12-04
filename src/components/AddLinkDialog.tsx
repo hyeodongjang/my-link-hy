@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  useEffect,
   useId,
   useMemo,
   useRef,
@@ -12,10 +11,10 @@ import {
 } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Loader2, Plus, Trash2, X } from "lucide-react";
-import { useForm, type FieldErrors } from "react-hook-form";
-import { z } from "zod";
+import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { DynamicLucideIcon } from "@/components/DynamicLucideIcon";
 import { LucideIconPicker } from "@/components/LucideIconPicker";
+import { SiteLogo } from "@/components/SiteLogo";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -27,81 +26,29 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
+  createLinkFormSchema,
+  type LinkFormValues,
+} from "@/lib/linkFormValidation";
+import {
   addCategoryToFirestore,
-  addIconOptionToFirestore,
   addLinkToFirestore,
   checkDuplicateLinkInStorage,
   deleteCategoryFromFirestore,
-  deleteIconOptionFromFirestore,
   isDuplicateCategoryName,
-  isDuplicateIconLabel,
   isValidHttpUrl,
   type CategoryOptionItem,
-  type IconOptionItem,
   type StoredLinkItem,
 } from "@/lib/mylinkStorage";
+import { extractHostname, getDisplayDomain } from "@/lib/siteLogo";
 
 interface AddLinkDialogProps {
   userId: string;
   categories: CategoryOptionItem[];
-  iconOptions: IconOptionItem[];
   links: StoredLinkItem[];
   onAdded?: (item: StoredLinkItem) => void;
 }
 
-const createAddLinkSchema = (userId: string) =>
-  z
-    .object({
-      title: z.string(),
-      href: z.string(),
-      subtitle: z.string(),
-    })
-    .superRefine((values, ctx) => {
-      const trimmedTitle = values.title.trim();
-      const trimmedHref = values.href.trim();
-
-      const { duplicateTitle, duplicateHref } = checkDuplicateLinkInStorage(
-        userId,
-        trimmedTitle,
-        trimmedHref,
-      );
-
-      if (!trimmedTitle) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["title"],
-          message: "링크 제목을 입력해 주세요.",
-        });
-      } else if (trimmedTitle.length > 40) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["title"],
-          message: "제목은 40자 이하로 입력해 주세요.",
-        });
-      } else if (duplicateTitle) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["title"],
-          message: "이미 등록된 링크 제목이에요.",
-        });
-      }
-
-      if (!trimmedHref || !isValidHttpUrl(trimmedHref)) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["href"],
-          message: "http:// 또는 https://로 시작하는 주소를 입력해 주세요.",
-        });
-      } else if (duplicateHref) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["href"],
-          message: "이미 등록된 URL이에요.",
-        });
-      }
-    });
-
-type AddLinkFormValues = z.infer<ReturnType<typeof createAddLinkSchema>>;
+type AddLinkFormValues = LinkFormValues;
 
 interface PendingDeleteCategory {
   category: CategoryOptionItem;
@@ -111,7 +58,6 @@ interface PendingDeleteCategory {
 export function AddLinkDialog({
   userId,
   categories,
-  iconOptions,
   links,
   onAdded,
 }: AddLinkDialogProps) {
@@ -130,22 +76,11 @@ export function AddLinkDialog({
   const [pendingDeleteCategory, setPendingDeleteCategory] =
     useState<PendingDeleteCategory | null>(null);
 
-  // Link icon state
-  const [selectedIconId, setSelectedIconId] = useState<string>("");
-  const [isCustomIconMode, setIsCustomIconMode] = useState(false);
-  const [customIconLabel, setCustomIconLabel] = useState("");
-  const [customLinkIconName, setCustomLinkIconName] = useState<string | null>(null);
-  const [iconLabelError, setIconLabelError] = useState<string | null>(null);
-  const [linkIconError, setLinkIconError] = useState<string | null>(null);
-
   const titleInputRef = useRef<HTMLInputElement>(null);
   const urlInputRef = useRef<HTMLInputElement>(null);
   const customCategoryInputRef = useRef<HTMLInputElement>(null);
   const customCategoryIconTriggerRef = useRef<HTMLButtonElement>(null);
   const customCategoryButtonRef = useRef<HTMLButtonElement>(null);
-  const customIconLabelInputRef = useRef<HTMLInputElement>(null);
-  const customLinkIconTriggerRef = useRef<HTMLButtonElement>(null);
-  const customIconButtonRef = useRef<HTMLButtonElement>(null);
   const submitButtonRef = useRef<HTMLButtonElement>(null);
 
   const linkTitleFieldId = useId();
@@ -157,17 +92,14 @@ export function AddLinkDialog({
   const customCategoryFieldId = useId();
   const categoryErrorId = useId();
   const categoryIconErrorId = useId();
-  const customIconLabelFieldId = useId();
-  const iconLabelErrorId = useId();
-  const linkIconErrorId = useId();
 
-  const schema = useMemo(() => createAddLinkSchema(userId), [userId]);
+  const schema = useMemo(() => createLinkFormSchema(userId), [userId]);
 
   const {
     register,
     handleSubmit: rhfHandleSubmit,
     trigger,
-    watch,
+    control,
     setValue,
     clearErrors,
     reset,
@@ -184,31 +116,26 @@ export function AddLinkDialog({
     },
   });
 
-  const subtitleValue = watch("subtitle");
+  const hrefValue = useWatch({
+    control,
+    name: "href",
+    defaultValue: "",
+  });
 
-  // Keep selected category valid if options change externally
-  useEffect(() => {
-    if (!open) return;
-    if (
-      !isCreatingCategory &&
+  const subtitleValue = useWatch({
+    control,
+    name: "subtitle",
+    defaultValue: "",
+  });
+
+  const previewHostname = useMemo(() => extractHostname(hrefValue), [hrefValue]);
+
+  const effectiveSelectedCategoryId =
+    !isCreatingCategory &&
       selectedCategoryId &&
-      !categories.some((cat) => cat.id === selectedCategoryId)
-    ) {
-      setSelectedCategoryId("");
-    }
-  }, [open, categories, isCreatingCategory, selectedCategoryId]);
-
-  // Keep selected link icon valid if options change externally
-  useEffect(() => {
-    if (!open) return;
-    if (
-      !isCustomIconMode &&
-      selectedIconId &&
-      !iconOptions.some((opt) => opt.id === selectedIconId)
-    ) {
-      setSelectedIconId("");
-    }
-  }, [open, iconOptions, isCustomIconMode, selectedIconId]);
+      categories.some((cat) => cat.id === selectedCategoryId)
+      ? selectedCategoryId
+      : "";
 
   const initializeDialogState = () => {
     reset();
@@ -221,13 +148,6 @@ export function AddLinkDialog({
     setCustomCategoryIcon(null);
     setCategoryError(null);
     setCategoryIconError(null);
-
-    setSelectedIconId("");
-    setIsCustomIconMode(false);
-    setCustomIconLabel("");
-    setCustomLinkIconName(null);
-    setIconLabelError(null);
-    setLinkIconError(null);
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -276,44 +196,13 @@ export function AddLinkDialog({
       } else {
         setCategoryIconError(null);
       }
-    } else if (!selectedCategoryId) {
+    } else if (!effectiveSelectedCategoryId) {
       setCategoryError("카테고리를 선택하거나 새로 만들어 주세요.");
       firstInvalidTarget = firstInvalidTarget ?? customCategoryButtonRef.current;
       isValid = false;
     } else {
       setCategoryError(null);
       setCategoryIconError(null);
-    }
-
-    if (isCustomIconMode) {
-      const trimmedIconLabel = customIconLabel.trim();
-      if (!trimmedIconLabel) {
-        setIconLabelError("새 아이콘 이름을 입력해 주세요.");
-        firstInvalidTarget = firstInvalidTarget ?? customIconLabelInputRef.current;
-        isValid = false;
-      } else if (trimmedIconLabel.length > 10) {
-        setIconLabelError("아이콘 이름은 10자 이하로 입력해 주세요.");
-        firstInvalidTarget = firstInvalidTarget ?? customIconLabelInputRef.current;
-        isValid = false;
-      } else if (isDuplicateIconLabel(trimmedIconLabel, iconOptions)) {
-        setIconLabelError("이미 존재하는 아이콘 이름이에요.");
-        firstInvalidTarget = firstInvalidTarget ?? customIconLabelInputRef.current;
-        isValid = false;
-      } else {
-        setIconLabelError(null);
-      }
-
-      if (!customLinkIconName) {
-        setLinkIconError("링크 카드 아이콘을 선택해 주세요.");
-        firstInvalidTarget =
-          firstInvalidTarget ?? customLinkIconTriggerRef.current;
-        isValid = false;
-      } else {
-        setLinkIconError(null);
-      }
-    } else {
-      setIconLabelError(null);
-      setLinkIconError(null);
     }
 
     if (firstInvalidTarget) {
@@ -332,7 +221,7 @@ export function AddLinkDialog({
     setSubmitError(null);
 
     try {
-      let targetCategoryId = selectedCategoryId;
+      let targetCategoryId = effectiveSelectedCategoryId;
 
       if (isCreatingCategory && customCategoryIcon) {
         const createdCategory = await addCategoryToFirestore(
@@ -342,31 +231,11 @@ export function AddLinkDialog({
         targetCategoryId = createdCategory.id;
       }
 
-      let iconType = "compass";
-      let iconName: string | undefined;
-
-      if (isCustomIconMode && customLinkIconName) {
-        iconType = "lucide";
-        iconName = customLinkIconName;
-        await addIconOptionToFirestore(
-          customLinkIconName,
-          customIconLabel.trim(),
-        );
-      } else if (selectedIconId) {
-        const chosenIcon = iconOptions.find((opt) => opt.id === selectedIconId);
-        if (chosenIcon) {
-          iconType = chosenIcon.iconType;
-          iconName = chosenIcon.iconName;
-        }
-      }
-
       const created = await addLinkToFirestore(userId, {
         title: values.title.trim(),
         href: values.href.trim(),
         subtitle: values.subtitle,
         category: targetCategoryId,
-        iconType,
-        iconName,
         external: true,
       });
 
@@ -438,29 +307,6 @@ export function AddLinkDialog({
     }
 
     void performDeleteCategory(category, false);
-  };
-
-  const handleDeleteIconOption = async (
-    e: MouseEvent<HTMLButtonElement>,
-    option: IconOptionItem,
-  ) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (isDeleting || isSubmitting) return;
-
-    setIsDeleting(true);
-    setSubmitError(null);
-    try {
-      await deleteIconOptionFromFirestore(option.id, option.isDefault);
-      if (selectedIconId === option.id) {
-        setSelectedIconId("");
-      }
-    } catch (error) {
-      console.error("[MyLink] Failed to delete icon option:", error);
-      setSubmitError("아이콘 옵션을 삭제하지 못했어요. 잠시 후 다시 시도해 주세요.");
-    } finally {
-      setIsDeleting(false);
-    }
   };
 
   const titleField = register("title", {
@@ -582,9 +428,8 @@ export function AddLinkDialog({
                 placeholder="예: 포트폴리오 노션"
                 aria-invalid={Boolean(errors.title)}
                 aria-describedby={errors.title ? linkTitleErrorId : undefined}
-                className={`h-10 rounded-[12px] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)] ${
-                  errors.title ? "border-[var(--red-500)]" : "border-[var(--grey-200)]"
-                }`}
+                className={`h-10 rounded-[12px] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)] ${errors.title ? "border-[var(--red-500)]" : "border-[var(--grey-200)]"
+                  }`}
               />
               {errors.title?.message && (
                 <p
@@ -620,22 +465,36 @@ export function AddLinkDialog({
                 placeholder="https://example.com"
                 aria-invalid={Boolean(errors.href)}
                 aria-describedby={urlHelpId}
-                className={`h-10 rounded-[12px] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)] ${
-                  errors.href ? "border-[var(--red-500)]" : "border-[var(--grey-200)]"
-                }`}
+                className={`h-10 rounded-[12px] bg-[var(--grey-50)] px-3.5 text-[14px] text-[var(--grey-900)] ${errors.href ? "border-[var(--red-500)]" : "border-[var(--grey-200)]"
+                  }`}
               />
               <span
                 id={urlHelpId}
                 role={errors.href ? "alert" : undefined}
-                className={`text-[12px] transition-colors ${
-                  errors.href
-                    ? "font-medium text-[var(--red-500)]"
-                    : "text-[var(--grey-500)]"
-                }`}
+                className={`text-[12px] transition-colors ${errors.href
+                  ? "font-medium text-[var(--red-500)]"
+                  : "text-[var(--grey-500)]"
+                  }`}
               >
                 {errors.href?.message ??
                   "http:// 또는 https://로 시작하는 주소를 입력해 주세요."}
               </span>
+              {!errors.href && previewHostname && (
+                <div className="mt-1.5 flex items-center gap-2">
+                  <span
+                    className="flex size-5 shrink-0 items-center justify-center rounded-[6px] border border-[var(--grey-200)] bg-[var(--white)] p-0.5"
+                    aria-hidden="true"
+                  >
+                    <SiteLogo href={hrefValue} className="size-3.5" />
+                  </span>
+                  <span className="text-[12px] font-medium text-[var(--grey-700)]">
+                    <strong className="font-semibold text-[var(--mylink-accent,var(--blue-500))]">
+                      {getDisplayDomain(previewHostname)}
+                    </strong>{" "}
+                    로고가 자동으로 적용돼요
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Subtitle */}
@@ -674,7 +533,7 @@ export function AddLinkDialog({
               <div className="flex flex-wrap gap-2">
                 {categories.map((cat) => {
                   const isSelected =
-                    !isCreatingCategory && selectedCategoryId === cat.id;
+                    !isCreatingCategory && effectiveSelectedCategoryId === cat.id;
                   return (
                     <div key={cat.id} className="group relative">
                       <button
@@ -686,11 +545,10 @@ export function AddLinkDialog({
                           setCategoryIconError(null);
                         }}
                         aria-pressed={isSelected}
-                        className={`flex h-9 items-center gap-1.5 rounded-[12px] border px-3 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mylink-accent)] ${
-                          isSelected
-                            ? "border-transparent text-white"
-                            : "border-[var(--grey-200)] bg-[var(--grey-50)] text-[var(--grey-700)] hover:bg-[var(--grey-100)]"
-                        }`}
+                        className={`flex h-9 items-center gap-1.5 rounded-[12px] border px-3 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mylink-accent)] ${isSelected
+                          ? "border-transparent text-white"
+                          : "border-[var(--grey-200)] bg-[var(--grey-50)] text-[var(--grey-700)] hover:bg-[var(--grey-100)]"
+                          }`}
                         style={
                           isSelected
                             ? { backgroundColor: "var(--mylink-accent, var(--blue-500))" }
@@ -739,11 +597,10 @@ export function AddLinkDialog({
                     }, 0);
                   }}
                   aria-pressed={isCreatingCategory}
-                  className={`flex h-9 items-center gap-1 rounded-[12px] border px-3 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mylink-accent)] ${
-                    isCreatingCategory
-                      ? "border-[var(--mylink-accent)] text-[var(--mylink-accent)]"
-                      : "border-dashed border-[var(--grey-300)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-50)]"
-                  }`}
+                  className={`flex h-9 items-center gap-1 rounded-[12px] border px-3 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mylink-accent)] ${isCreatingCategory
+                    ? "border-[var(--mylink-accent)] text-[var(--mylink-accent)]"
+                    : "border-dashed border-[var(--grey-300)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-50)]"
+                    }`}
                   style={
                     isCreatingCategory
                       ? { backgroundColor: "var(--mylink-accent-weak, var(--blue-50))" }
@@ -829,11 +686,10 @@ export function AddLinkDialog({
                       placeholder="예: 사이드 프로젝트, 포트폴리오"
                       aria-invalid={Boolean(categoryError)}
                       aria-describedby={categoryError ? categoryErrorId : undefined}
-                      className={`h-9 rounded-[10px] bg-[var(--white)] px-3 text-[13px] text-[var(--grey-900)] ${
-                        categoryError
-                          ? "border-[var(--red-500)]"
-                          : "border-[var(--grey-200)]"
-                      }`}
+                      className={`h-9 rounded-[10px] bg-[var(--white)] px-3 text-[13px] text-[var(--grey-900)] ${categoryError
+                        ? "border-[var(--red-500)]"
+                        : "border-[var(--grey-200)]"
+                        }`}
                     />
                   </div>
 
@@ -877,167 +733,6 @@ export function AddLinkDialog({
               )}
             </fieldset>
 
-            {/* Link Card Icon */}
-            <fieldset className="flex flex-col gap-2">
-              <legend className="text-[13px] font-semibold text-[var(--grey-800)]">
-                아이콘
-              </legend>
-
-              <div className="flex flex-wrap gap-2">
-                {iconOptions.map((opt) => {
-                  const isSelected = !isCustomIconMode && selectedIconId === opt.id;
-                  return (
-                    <div key={opt.id} className="group relative">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCustomIconMode(false);
-                          setSelectedIconId(opt.id);
-                          setIconLabelError(null);
-                          setLinkIconError(null);
-                        }}
-                        aria-pressed={isSelected}
-                        className={`flex h-9 items-center gap-1.5 rounded-[12px] border px-3 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mylink-accent)] ${
-                          isSelected
-                            ? "border-transparent text-white"
-                            : "border-[var(--grey-200)] bg-[var(--grey-50)] text-[var(--grey-700)] hover:bg-[var(--grey-100)]"
-                        }`}
-                        style={
-                          isSelected
-                            ? { backgroundColor: "var(--mylink-accent, var(--blue-500))" }
-                            : undefined
-                        }
-                      >
-                        <DynamicLucideIcon
-                          name={opt.iconName}
-                          iconType={opt.iconType}
-                          className="size-3.5 shrink-0"
-                          strokeWidth={1.9}
-                        />
-                        <span>{opt.label}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={(e) => void handleDeleteIconOption(e, opt)}
-                        aria-label={`${opt.label} 아이콘 삭제`}
-                        title={`${opt.label} 삭제`}
-                        disabled={isDeleting || isSubmitting}
-                        className="pointer-events-none absolute -top-1.5 -right-1.5 flex size-[18px] items-center justify-center rounded-full border border-[var(--grey-200)] bg-[var(--white)] text-[var(--grey-600)] opacity-0 shadow-[var(--shadow-1)] transition-all duration-150 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 hover:border-transparent hover:bg-[var(--red-500)] hover:text-white focus-visible:pointer-events-auto focus-visible:opacity-100"
-                      >
-                        <X className="size-2.5" strokeWidth={2.5} aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
-                })}
-
-                <button
-                  ref={customIconButtonRef}
-                  type="button"
-                  onClick={() => {
-                    if (isCustomIconMode) {
-                      setIsCustomIconMode(false);
-                      setSelectedIconId("");
-                      setCustomIconLabel("");
-                      setCustomLinkIconName(null);
-                      setIconLabelError(null);
-                      setLinkIconError(null);
-                      return;
-                    }
-                    setIsCustomIconMode(true);
-                    setIconLabelError(null);
-                    window.setTimeout(() => {
-                      customIconLabelInputRef.current?.focus({ preventScroll: true });
-                    }, 0);
-                  }}
-                  aria-pressed={isCustomIconMode}
-                  className={`flex h-9 items-center gap-1 rounded-[12px] border px-3 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--mylink-accent)] ${
-                    isCustomIconMode
-                      ? "border-[var(--mylink-accent)] text-[var(--mylink-accent)]"
-                      : "border-dashed border-[var(--grey-300)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-50)]"
-                  }`}
-                  style={
-                    isCustomIconMode
-                      ? { backgroundColor: "var(--mylink-accent-weak, var(--blue-50))" }
-                      : undefined
-                  }
-                >
-                  <Plus className="size-3.5" strokeWidth={2.1} aria-hidden="true" />
-                  <span>직접 입력</span>
-                </button>
-              </div>
-
-              {isCustomIconMode && (
-                <div className="mt-1 flex flex-col gap-3 rounded-[14px] border border-[var(--grey-200)] bg-[var(--grey-50)] p-3">
-                  <div className="flex flex-col gap-1.5">
-                    <label
-                      htmlFor={customIconLabelFieldId}
-                      className="text-[12px] font-semibold text-[var(--grey-800)]"
-                    >
-                      새 아이콘 이름{" "}
-                      <span className="text-[var(--red-500)]" aria-hidden="true">*</span>
-                    </label>
-                    <Input
-                      ref={customIconLabelInputRef}
-                      id={customIconLabelFieldId}
-                      type="text"
-                      maxLength={10}
-                      value={customIconLabel}
-                      onChange={(e) => {
-                        setCustomIconLabel(e.target.value);
-                        if (iconLabelError) setIconLabelError(null);
-                      }}
-                      placeholder="예: 블로그, 포트폴리오"
-                      aria-invalid={Boolean(iconLabelError)}
-                      aria-describedby={iconLabelError ? iconLabelErrorId : undefined}
-                      className={`h-9 rounded-[10px] bg-[var(--white)] px-3 text-[13px] text-[var(--grey-900)] ${
-                        iconLabelError
-                          ? "border-[var(--red-500)]"
-                          : "border-[var(--grey-200)]"
-                      }`}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-[12px] font-semibold text-[var(--grey-800)]">
-                      아이콘 선택{" "}
-                      <span className="text-[var(--red-500)]" aria-hidden="true">*</span>
-                    </span>
-                    <LucideIconPicker
-                      value={customLinkIconName}
-                      onChange={(iconName) => {
-                        setCustomLinkIconName(iconName);
-                        setLinkIconError(null);
-                      }}
-                      placeholder="아이콘을 선택해 주세요"
-                      hasError={Boolean(linkIconError)}
-                      errorId={linkIconErrorId}
-                      triggerRef={customLinkIconTriggerRef}
-                    />
-                    {linkIconError && (
-                      <p
-                        id={linkIconErrorId}
-                        role="alert"
-                        className="text-[12px] font-medium text-[var(--red-500)]"
-                      >
-                        {linkIconError}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {iconLabelError && (
-                <p
-                  id={iconLabelErrorId}
-                  role="alert"
-                  className="text-[12px] font-medium text-[var(--red-500)]"
-                >
-                  {iconLabelError}
-                </p>
-              )}
-            </fieldset>
-
             {submitError && (
               <p
                 role="alert"
@@ -1073,7 +768,7 @@ export function AddLinkDialog({
                 {isSubmitting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                    <span>저장 중...</span>
+                    <span className="sr-only">저장 중</span>
                   </>
                 ) : (
                   "링크 추가하기"
