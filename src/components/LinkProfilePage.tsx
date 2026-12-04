@@ -21,9 +21,11 @@ import {
   LogOut,
   Mail,
   Moon,
+  MousePointerClick,
   Search,
   Share2,
   Sun,
+  Users,
 } from "lucide-react";
 import { DynamicLucideIcon } from "@/components/DynamicLucideIcon";
 import { EmailModalTrigger } from "@/components/EmailModalTrigger";
@@ -61,6 +63,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import {
   ACCENT_PRESETS,
   DEFAULT_DISPLAY_NAME,
   DEFAULT_PROFILE,
@@ -71,14 +78,15 @@ import {
   getMyLinkClientSnapshot,
   getMyLinkServerSnapshot,
   isSafeHref,
-  recordLinkClickInStorage,
   subscribeFirestoreWorkspace,
   subscribeMyLinkStorage,
   syncAuthenticatedUserProfile,
+  trackLinkClick,
   updateProfileInStorage,
   type AccentPreset,
   type LinkCategory,
   type PublicProfileBundle,
+  type SocialLinkItem,
   type StoredLinkItem,
 } from "@/lib/mylinkStorage";
 import { useFirebaseAuth } from "@/lib/useFirebaseAuth";
@@ -92,6 +100,16 @@ interface LinkProfilePageProps {
 }
 
 const emptySubscribe = () => () => {};
+
+function normalizeUrlForMatch(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    const pathname = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}${pathname}${parsed.search}`;
+  } catch {
+    return rawUrl.trim().replace(/\/+$/, "").toLowerCase();
+  }
+}
 
 const STACK_ITEMS = [
   {
@@ -244,6 +262,7 @@ export function LinkProfilePage({
 
   const { profile, links, socialLinks, isLoadingLinks, linksError } = activeSnapshot;
   const isEditorMode = !isPublicRoute && !isPreview && Boolean(user);
+  const isOwnerViewer = isEditorMode || Boolean(user && user.uid === profile.userId);
   const effectiveThemePreset =
     isPublicRoute && publicThemeOverride
       ? publicThemeOverride
@@ -433,7 +452,19 @@ export function LinkProfilePage({
   };
 
   const handleLinkClick = (linkId: string) => {
-    recordLinkClickInStorage(profile.userId, linkId);
+    if (isOwnerViewer) return;
+    trackLinkClick(profile.userId, linkId);
+  };
+
+  const handleSocialClick = (social: SocialLinkItem) => {
+    if (isOwnerViewer || !social.isActive || !isSafeHref(social.url)) return;
+    const normalizedSocialUrl = normalizeUrlForMatch(social.url);
+    const matchedLink = activeLinks.find(
+      (link) => normalizeUrlForMatch(link.href) === normalizedSocialUrl,
+    );
+    if (matchedLink) {
+      handleLinkClick(matchedLink.id);
+    }
   };
 
   const handleLinkAdded = (createdCategory: LinkCategory) => {
@@ -714,6 +745,7 @@ export function LinkProfilePage({
               socialLinks={socialLinks}
               canEdit={isEditorMode}
               onProfileSaved={() => showToast("프로필을 수정했어요")}
+              onSocialClick={handleSocialClick}
             />
 
             <hr className="my-6 border-t border-[var(--grey-200)]" />
@@ -813,6 +845,69 @@ export function LinkProfilePage({
                     );
                   })}
                 </div>
+
+                {isEditorMode && (
+                  <div className="mt-2.5 flex justify-end">
+                    <Popover>
+                      <PopoverTrigger
+                        openOnHover
+                        delay={0}
+                        closeDelay={60}
+                        aria-label="총 클릭수 및 고유 클릭수 안내 보기"
+                        className="inline-flex cursor-default items-center gap-2 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-[var(--grey-400)] transition-colors duration-[120ms] hover:bg-[var(--grey-100)] hover:text-[var(--grey-600)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                      >
+                        <span className="inline-flex items-center gap-1">
+                          <MousePointerClick className="size-3" strokeWidth={1.9} aria-hidden="true" />
+                          <span>총 클릭수</span>
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Users className="size-3" strokeWidth={1.9} aria-hidden="true" />
+                          <span>고유 클릭수</span>
+                        </span>
+                      </PopoverTrigger>
+                      <PopoverContent
+                        align="end"
+                        sideOffset={8}
+                        className="w-[min(316px,calc(100vw-32px))]"
+                      >
+                        <div className="flex flex-col gap-3 text-left">
+                          <div className="flex items-start gap-2.5">
+                            <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--mylink-accent-weak,var(--blue-50))] text-[var(--mylink-accent,var(--blue-500))]">
+                              <MousePointerClick className="size-3.5" strokeWidth={2} aria-hidden="true" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[13px] font-semibold leading-[1.4] tracking-[-0.005em] text-[var(--grey-900)]">
+                                총 클릭수
+                              </p>
+                              <p className="mt-1 text-[12px] leading-[1.5] text-[var(--grey-600)]">
+                                방문자가 링크를 클릭한 전체 누적 횟수예요.
+                                <br />
+                                (본인 클릭 및 1초 이내 중복 클릭 제외)
+                              </p>
+                            </div>
+                          </div>
+                          <div className="h-px bg-[var(--grey-200)]/70" />
+                          <div className="flex items-start gap-2.5">
+                            <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[var(--mylink-accent-weak,var(--blue-50))] text-[var(--mylink-accent,var(--blue-500))]">
+                              <Users className="size-3.5" strokeWidth={2} aria-hidden="true" />
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-[13px] font-semibold leading-[1.4] tracking-[-0.005em] text-[var(--grey-900)]">
+                                고유 클릭수
+                              </p>
+                              <p className="mt-1 text-[12px] leading-[1.5] text-[var(--grey-600)]">
+                                같은 브라우저 기준 24시간 동안 1회만 집계한
+                                <br />
+                                순수 방문 클릭수예요.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                )}
               </>
             )}
 
@@ -873,6 +968,7 @@ export function LinkProfilePage({
                             item={item}
                             onSelect={handleLinkClick}
                             onCopy={showToast}
+                            showClickStats={isEditorMode}
                             isEditing={isEditorMode && editingLinkId === item.id}
                             userId={profile.userId}
                             categories={activeCategoryOptions}
@@ -906,6 +1002,7 @@ export function LinkProfilePage({
                       item={item}
                       onSelect={handleLinkClick}
                       onCopy={showToast}
+                      showClickStats={isEditorMode}
                       isEditing={isEditorMode && editingLinkId === item.id}
                       userId={profile.userId}
                       categories={activeCategoryOptions}

@@ -6,6 +6,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   orderBy,
@@ -13,6 +14,7 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  updateDoc,
   where,
   writeBatch,
 } from "firebase/firestore";
@@ -171,6 +173,8 @@ export interface StoredLinkItem {
   order: number;
   isActive: boolean;
   clickCount: number;
+  totalClicks: number;
+  uniqueClicks: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -1064,28 +1068,82 @@ export function saveSocialLinkOptimistically(
   return { optimisticSocialLinks: nextUserSocials, persistence };
 }
 
+const CLICKED_LINKS_STORAGE_KEY = "clicked_links";
+const CLICK_THROTTLE_MS = 1000;
+const UNIQUE_CLICK_WINDOW_MS = 24 * 60 * 60 * 1000;
+const recentLinkClickTimestamps = new Map<string, number>();
+
+function readClickedLinksMap(): Record<string, number> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(CLICKED_LINKS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const result: Record<string, number> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === "number" && Number.isFinite(value)) {
+        result[key] = value;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function shouldCountUniqueClickAndRecord(linkId: string, now: number): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const map = readClickedLinksMap();
+    const lastClickedAt = map[linkId];
+    if (
+      typeof lastClickedAt === "number" &&
+      now - lastClickedAt < UNIQUE_CLICK_WINDOW_MS
+    ) {
+      return false;
+    }
+    map[linkId] = now;
+    window.localStorage.setItem(CLICKED_LINKS_STORAGE_KEY, JSON.stringify(map));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Record a link click in the in-memory store (optimistic, non-blocking).
  */
 export function recordLinkClickInStorage(
   profileId: string,
   linkId: string,
+  options?: { isUnique?: boolean },
 ): StoredLinkItem[] {
   if (typeof window === "undefined") return [];
 
   const store = ensureMemoryStore();
+  const isUnique = options?.isUnique ?? false;
 
-  const updatedLinks = store.links.map((link) =>
-    link.id === linkId &&
-    (link.userId === profileId ||
-      (profileId === DEFAULT_USER_ID && link.userId === "anonymous"))
-      ? {
-          ...link,
-          clickCount: (link.clickCount ?? 0) + 1,
-          updatedAt: new Date().toISOString(),
-        }
-      : link,
-  );
+  const updatedLinks = store.links.map((link) => {
+    if (
+      link.id === linkId &&
+      (link.userId === profileId ||
+        (profileId === DEFAULT_USER_ID && link.userId === "anonymous"))
+    ) {
+      const prevTotal = link.totalClicks ?? link.clickCount ?? 0;
+      const prevUnique = link.uniqueClicks ?? 0;
+      return {
+        ...link,
+        clickCount: (link.clickCount ?? 0) + 1,
+        totalClicks: prevTotal + 1,
+        uniqueClicks: prevUnique + (isUnique ? 1 : 0),
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    return link;
+  });
 
   store.links = updatedLinks;
 
@@ -1105,6 +1163,59 @@ export function recordLinkClickInStorage(
   return updatedLinks
     .filter((l) => l.userId === profileId)
     .sort(compareLinksByCreatedAtDesc);
+}
+
+/**
+ * Atomically increment click counters in Firestore (`users/{uid}/links/{linkId}`).
+ */
+export async function recordLinkClickInFirestore(
+  userId: string,
+  linkId: string,
+  isUnique: boolean,
+): Promise<void> {
+  const uid = userId.trim();
+  if (!uid || !linkId) return;
+
+  const linkDocRef = doc(getUserLinksCollection(uid), linkId);
+  await updateDoc(linkDocRef, {
+    clickCount: increment(1),
+    totalClicks: increment(1),
+    ...(isUnique ? { uniqueClicks: increment(1) } : {}),
+    updatedAt: new Date().toISOString(),
+    serverUpdatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * Track a link click with 1-second throttling, 24-hour localStorage unique detection,
+ * optimistic memory update, and non-blocking Firestore atomic increment.
+ */
+export function trackLinkClick(
+  profileId: string,
+  linkId: string,
+): { counted: boolean; isUnique: boolean } {
+  if (typeof window === "undefined" || !profileId || !linkId) {
+    return { counted: false, isUnique: false };
+  }
+
+  const now = Date.now();
+  const prevTimestamp = recentLinkClickTimestamps.get(linkId);
+  if (
+    typeof prevTimestamp === "number" &&
+    now - prevTimestamp < CLICK_THROTTLE_MS
+  ) {
+    return { counted: false, isUnique: false };
+  }
+  recentLinkClickTimestamps.set(linkId, now);
+
+  const isUnique = shouldCountUniqueClickAndRecord(linkId, now);
+  recordLinkClickInStorage(profileId, linkId, { isUnique });
+
+  void recordLinkClickInFirestore(profileId, linkId, isUnique).catch((error) => {
+    console.error("[MyLink] Failed to increment link clicks in Firestore:", error);
+  });
+
+  return { counted: true, isUnique };
 }
 
 export interface AddLinkInput {
@@ -1203,6 +1314,8 @@ function buildNewLinkItem(
     order: maxOrder + 1,
     isActive: true,
     clickCount: 0,
+    totalClicks: 0,
+    uniqueClicks: 0,
     createdAt: now,
     updatedAt: now,
   };
@@ -1304,14 +1417,14 @@ export async function updateLinkInFirestore(
   };
 
   const linkDocRef = doc(getUserLinksCollection(uid), existingItem.id);
-  await setDoc(
-    linkDocRef,
-    {
-      ...updatedItem,
-      serverUpdatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
+  await updateDoc(linkDocRef, {
+    title,
+    href,
+    subtitle,
+    category: updates.category,
+    updatedAt: now,
+    serverUpdatedAt: serverTimestamp(),
+  });
 
   upsertLinkInMemory(updatedItem);
   return updatedItem;
@@ -1469,6 +1582,13 @@ function normalizeFirestoreLink(
     order: typeof data.order === "number" ? data.order : 999,
     isActive: typeof data.isActive === "boolean" ? data.isActive : true,
     clickCount: typeof data.clickCount === "number" ? data.clickCount : 0,
+    totalClicks:
+      typeof data.totalClicks === "number"
+        ? data.totalClicks
+        : typeof data.clickCount === "number"
+          ? data.clickCount
+          : 0,
+    uniqueClicks: typeof data.uniqueClicks === "number" ? data.uniqueClicks : 0,
     createdAt,
     updatedAt,
   };

@@ -34,6 +34,7 @@ interface ProfileHeaderProps {
   socialLinks: SocialLinkItem[];
   canEdit?: boolean;
   onProfileSaved?: (updated: ProfileData) => void;
+  onSocialClick?: (social: SocialLinkItem) => void;
 }
 
 type EditableField = "avatar" | "nickname" | "bio" | "social";
@@ -102,6 +103,7 @@ export function ProfileHeader({
   socialLinks,
   canEdit = false,
   onProfileSaved,
+  onSocialClick,
 }: ProfileHeaderProps) {
   const [editingField, setEditingField] = useState<EditableField | null>(null);
   const [editingSocialId, setEditingSocialId] = useState<string | null>(null);
@@ -849,6 +851,7 @@ export function ProfileHeader({
                           href={social.url}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={() => onSocialClick?.(social)}
                           aria-label={`${social.label} 바로가기`}
                           title={social.label}
                           className="flex size-10 items-center justify-center rounded-full border border-[var(--grey-200)] bg-[var(--grey-50)] text-[var(--grey-700)] transition-colors duration-[120ms] hover:border-[var(--mylink-accent)] hover:bg-[var(--mylink-accent-weak)] hover:text-[var(--mylink-accent)]"

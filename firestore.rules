@@ -46,6 +46,8 @@ service cloud.firestore {
     //      - order: number (required, 0..100000)
     //      - isActive: bool (required)
     //      - clickCount: number (required, 0..1000000000)
+    //      - totalClicks: number (optional, 0..1000000000)
+    //      - uniqueClicks: number (optional, 0..1000000000)
     //      - createdAt: string (required, immutable, ISO 8601)
     //      - updatedAt: string (required, ISO 8601)
     //      - serverCreatedAt: timestamp (optional, immutable)
@@ -209,6 +211,8 @@ service cloud.firestore {
           'order',
           'isActive',
           'clickCount',
+          'totalClicks',
+          'uniqueClicks',
           'createdAt',
           'updatedAt',
           'serverCreatedAt',
@@ -237,10 +241,44 @@ service cloud.firestore {
         data.order is number && data.order >= 0 && data.order <= 100000 &&
         data.isActive is bool &&
         data.clickCount is number && data.clickCount >= 0 && data.clickCount <= 1000000000 &&
+        (!('totalClicks' in data) ||
+         (data.totalClicks is number && data.totalClicks >= 0 && data.totalClicks <= 1000000000)) &&
+        (!('uniqueClicks' in data) ||
+         (data.uniqueClicks is number && data.uniqueClicks >= 0 && data.uniqueClicks <= 1000000000)) &&
         isValidDateString(data.createdAt) &&
         isValidDateString(data.updatedAt) &&
         (!('serverCreatedAt' in data) || data.serverCreatedAt is timestamp) &&
         (!('serverUpdatedAt' in data) || data.serverUpdatedAt is timestamp);
+    }
+
+    function isValidPublicClickUpdate(userId) {
+      let prevClickCount = ('clickCount' in resource.data && resource.data.clickCount is number)
+        ? resource.data.clickCount
+        : 0;
+      let prevTotalClicks = ('totalClicks' in resource.data && resource.data.totalClicks is number)
+        ? resource.data.totalClicks
+        : prevClickCount;
+      let prevUniqueClicks = ('uniqueClicks' in resource.data && resource.data.uniqueClicks is number)
+        ? resource.data.uniqueClicks
+        : 0;
+
+      return (!isAuthenticated() || request.auth.uid != userId) &&
+        isValidLink(request.resource.data, userId) &&
+        areImmutableFieldsUnchanged(['id', 'userId', 'createdAt', 'serverCreatedAt']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'totalClicks',
+          'uniqueClicks',
+          'clickCount',
+          'updatedAt',
+          'serverUpdatedAt'
+        ]) &&
+        'totalClicks' in request.resource.data &&
+        request.resource.data.totalClicks == prevTotalClicks + 1 &&
+        request.resource.data.clickCount == prevClickCount + 1 &&
+        ((!('uniqueClicks' in resource.data) && !('uniqueClicks' in request.resource.data)) ||
+         ('uniqueClicks' in request.resource.data &&
+          (request.resource.data.uniqueClicks == prevUniqueClicks ||
+           request.resource.data.uniqueClicks == prevUniqueClicks + 1)));
     }
 
     function isValidCategory(data) {
@@ -322,9 +360,10 @@ service cloud.firestore {
         allow read: if true;
         allow create: if isOwner(userId) &&
           isValidLink(request.resource.data, userId);
-        allow update: if isOwner(userId) &&
+        allow update: if (isOwner(userId) &&
           isValidLink(request.resource.data, userId) &&
-          areImmutableFieldsUnchanged(['id', 'userId', 'createdAt', 'serverCreatedAt']);
+          areImmutableFieldsUnchanged(['id', 'userId', 'clickCount', 'totalClicks', 'uniqueClicks', 'createdAt', 'serverCreatedAt'])) ||
+          isValidPublicClickUpdate(userId);
         allow delete: if isOwner(userId);
       }
 
