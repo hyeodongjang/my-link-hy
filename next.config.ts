@@ -1,9 +1,16 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    optimizePackageImports: [
+      "@base-ui/react",
+      "lucide-react",
+      "firebase/auth",
+      "firebase/firestore",
+    ],
+  },
 };
 
 export default nextConfig;

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Loader2, Trash2, TriangleAlert, X } from "lucide-react";
+import { SiteLogo } from "@/components/SiteLogo";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -88,13 +89,26 @@ export function DeleteLinkDialog({
 
         {displayItem && (
           <div className="mt-4 flex flex-col gap-3">
-            <div className="rounded-[12px] border border-[var(--grey-200)] bg-[var(--grey-50)] px-3.5 py-2.5">
+            <div className="rounded-[12px] border border-[var(--grey-200)] bg-[var(--grey-50)] px-3.5 py-3">
               <p className="text-[12px] font-medium text-[var(--grey-500)]">
                 삭제할 링크
               </p>
-              <p className="mt-0.5 truncate text-[15px] font-semibold text-[var(--grey-900)]">
-                {displayItem.title}
-              </p>
+              <div className="mt-2 flex items-center gap-2.5">
+                <span
+                  className="flex size-9 shrink-0 items-center justify-center rounded-[12px] border border-[var(--grey-200)] bg-[var(--white)] p-1.5"
+                  aria-hidden="true"
+                >
+                  <SiteLogo
+                    href={displayItem.href}
+                    emailAddress={displayItem.emailAddress}
+                    title={displayItem.title}
+                    className="size-5"
+                  />
+                </span>
+                <p className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[var(--grey-900)]">
+                  {displayItem.title}
+                </p>
+              </div>
             </div>
 
             <DialogDescription className="mt-0 flex items-center gap-1.5 text-[13px] font-semibold text-[var(--red-500)]">

@@ -5,10 +5,9 @@ import { ChevronDown, Search } from "lucide-react";
 import { DynamicLucideIcon } from "@/components/DynamicLucideIcon";
 import { Input } from "@/components/ui/input";
 import {
-  ALL_LUCIDE_ICON_NAMES,
   FEATURED_LUCIDE_ICONS,
-  REMAINING_LUCIDE_ICON_NAMES,
   formatLucideIconLabel,
+  loadLucideIconCatalog,
   searchLucideIcons,
   type LucideIconName,
 } from "@/lib/lucideIcons";
@@ -48,17 +47,41 @@ export function LucideIconPicker({
     INITIAL_SEARCH_ICONS_COUNT,
   );
   const [isAllIconsHeaderActive, setIsAllIconsHeaderActive] = useState(false);
+  const [allIconNames, setAllIconNames] = useState<readonly LucideIconName[]>([]);
+  const [remainingIconNames, setRemainingIconNames] = useState<
+    readonly LucideIconName[]
+  >([]);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listContainerRef = useRef<HTMLDivElement>(null);
   const allIconsHeaderRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (!expanded || allIconNames.length > 0) return;
+    let cancelled = false;
+    void loadLucideIconCatalog().then((catalog) => {
+      if (cancelled) return;
+      setAllIconNames(catalog.allNames);
+      setRemainingIconNames(catalog.remainingNames);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [expanded, allIconNames.length]);
+
   const isSearching = query.trim().length > 0;
 
   const searchMatches = useMemo(
-    () => (isSearching ? searchLucideIcons(query) : []),
-    [isSearching, query],
+    () =>
+      isSearching
+        ? searchLucideIcons(
+            query,
+            Infinity,
+            allIconNames.length > 0 ? allIconNames : undefined,
+          )
+        : [],
+    [isSearching, query, allIconNames],
   );
 
   const visibleSearchIcons = useMemo(
@@ -67,13 +90,13 @@ export function LucideIconPicker({
   );
 
   const visibleRemainingIcons = useMemo(
-    () => REMAINING_LUCIDE_ICON_NAMES.slice(0, allIconsLoadedCount),
-    [allIconsLoadedCount],
+    () => remainingIconNames.slice(0, allIconsLoadedCount),
+    [remainingIconNames, allIconsLoadedCount],
   );
 
   const hasMore = isSearching
     ? searchLoadedCount < searchMatches.length
-    : allIconsLoadedCount < REMAINING_LUCIDE_ICON_NAMES.length;
+    : allIconsLoadedCount < remainingIconNames.length;
 
   useEffect(() => {
     if (expanded && listContainerRef.current) {
@@ -96,7 +119,7 @@ export function LucideIconPicker({
           );
         } else {
           setAllIconsLoadedCount((prev) =>
-            Math.min(prev + LOAD_MORE_STEP, REMAINING_LUCIDE_ICON_NAMES.length),
+            Math.min(prev + LOAD_MORE_STEP, remainingIconNames.length),
           );
         }
       },
@@ -105,7 +128,13 @@ export function LucideIconPicker({
 
     observer.observe(targetEl);
     return () => observer.disconnect();
-  }, [expanded, hasMore, isSearching, searchMatches.length]);
+  }, [
+    expanded,
+    hasMore,
+    isSearching,
+    searchMatches.length,
+    remainingIconNames.length,
+  ]);
 
   const handleListScroll = () => {
     if (isSearching) {
@@ -258,13 +287,15 @@ export function LucideIconPicker({
                 <span>전체 아이콘</span>
                 <span>
                   {visibleRemainingIcons.length.toLocaleString()} /{" "}
-                  {REMAINING_LUCIDE_ICON_NAMES.length.toLocaleString()}
+                  {remainingIconNames.length.toLocaleString()}
                 </span>
               </>
             ) : (
               <span>
-                추천 아이콘 {FEATURED_LUCIDE_ICONS.length}개 (전체{" "}
-                {ALL_LUCIDE_ICON_NAMES.length.toLocaleString()}개 지원)
+                추천 아이콘 {FEATURED_LUCIDE_ICONS.length}개
+                {allIconNames.length > 0
+                  ? ` (전체 ${allIconNames.length.toLocaleString()}개 지원)`
+                  : ""}
               </span>
             )}
           </div>
@@ -294,7 +325,7 @@ export function LucideIconPicker({
                     <span>전체 아이콘</span>
                     <span>
                       {visibleRemainingIcons.length.toLocaleString()} /{" "}
-                      {REMAINING_LUCIDE_ICON_NAMES.length.toLocaleString()}
+                      {remainingIconNames.length.toLocaleString()}
                     </span>
                   </div>
 

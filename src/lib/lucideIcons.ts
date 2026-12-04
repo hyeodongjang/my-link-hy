@@ -1,12 +1,9 @@
-import dynamicIconImports from "lucide-react/dynamicIconImports";
+import type dynamicIconImports from "lucide-react/dynamicIconImports";
 
 export type LucideIconName = keyof typeof dynamicIconImports;
+export type DynamicIconImporterMap = typeof dynamicIconImports;
 
-export const ALL_LUCIDE_ICON_NAMES: readonly LucideIconName[] = Object.keys(
-  dynamicIconImports,
-) as LucideIconName[];
-
-const LUCIDE_ICON_SET = new Set<string>(ALL_LUCIDE_ICON_NAMES);
+const KEBAB_ICON_NAME_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /**
  * 검색어 입력 전 아이콘 피커에 기본으로 노출할 대표 아이콘 20개.
@@ -32,18 +29,60 @@ export const FEATURED_LUCIDE_ICONS: readonly LucideIconName[] = [
   "camera",
   "graduation-cap",
   "compass",
-].filter((name): name is LucideIconName => LUCIDE_ICON_SET.has(name));
+];
 
 const FEATURED_LUCIDE_ICON_SET = new Set<string>(FEATURED_LUCIDE_ICONS);
 
+interface LucideIconCatalog {
+  allNames: readonly LucideIconName[];
+  remainingNames: readonly LucideIconName[];
+  iconSet: Set<string>;
+  importers: DynamicIconImporterMap;
+}
+
+let cachedCatalog: LucideIconCatalog | null = null;
+let catalogPromise: Promise<LucideIconCatalog> | null = null;
+
 /**
- * 추천 아이콘 20개를 제외한 나머지 전체 Lucide 아이콘 목록.
+ * 전체 Lucide 아이콘 목록을 실제로 필요한 시점(피커 열기 / 커스텀 아이콘 렌더링)에
+ * 비동기로 한 번만 로드하여 초기 페이지 번들 크기를 줄입니다.
  */
-export const REMAINING_LUCIDE_ICON_NAMES: readonly LucideIconName[] =
-  ALL_LUCIDE_ICON_NAMES.filter((name) => !FEATURED_LUCIDE_ICON_SET.has(name));
+export async function loadLucideIconCatalog(): Promise<LucideIconCatalog> {
+  if (cachedCatalog) {
+    return cachedCatalog;
+  }
+  if (catalogPromise) {
+    return catalogPromise;
+  }
+
+  catalogPromise = import("lucide-react/dynamicIconImports")
+    .then((mod) => {
+      const importers = mod.default;
+      const allNames = Object.keys(importers) as LucideIconName[];
+      const remainingNames = allNames.filter(
+        (name) => !FEATURED_LUCIDE_ICON_SET.has(name),
+      );
+      const catalog: LucideIconCatalog = {
+        allNames,
+        remainingNames,
+        iconSet: new Set<string>(allNames),
+        importers,
+      };
+      cachedCatalog = catalog;
+      return catalog;
+    })
+    .finally(() => {
+      catalogPromise = null;
+    });
+
+  return catalogPromise;
+}
 
 export function isValidLucideIconName(name: string): name is LucideIconName {
-  return LUCIDE_ICON_SET.has(name);
+  if (cachedCatalog) {
+    return cachedCatalog.iconSet.has(name);
+  }
+  return KEBAB_ICON_NAME_RE.test(name);
 }
 
 /**
@@ -53,16 +92,20 @@ export function isValidLucideIconName(name: string): name is LucideIconName {
 export function searchLucideIcons(
   rawQuery: string,
   limit = Infinity,
+  allNames?: readonly LucideIconName[],
 ): readonly LucideIconName[] {
   const q = rawQuery.trim().toLowerCase().replace(/\s+/g, "-");
   if (!q) {
     return FEATURED_LUCIDE_ICONS;
   }
 
+  const sourceNames =
+    allNames ?? cachedCatalog?.allNames ?? FEATURED_LUCIDE_ICONS;
+
   const startsWithMatches: LucideIconName[] = [];
   const includesMatches: LucideIconName[] = [];
 
-  for (const name of ALL_LUCIDE_ICON_NAMES) {
+  for (const name of sourceNames) {
     if (name === q) {
       startsWithMatches.unshift(name);
     } else if (name.startsWith(q)) {

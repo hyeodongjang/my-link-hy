@@ -2,9 +2,12 @@
 
 import { memo, useEffect, useState, type ComponentType } from "react";
 import { Compass, Layers, Link as LinkIcon, Mail, type LucideProps } from "lucide-react";
-import dynamicIconImports from "lucide-react/dynamicIconImports";
 import { SocialIcon } from "@/components/SocialIcon";
-import { isValidLucideIconName, type LucideIconName } from "@/lib/lucideIcons";
+import {
+  isValidLucideIconName,
+  loadLucideIconCatalog,
+  type LucideIconName,
+} from "@/lib/lucideIcons";
 
 type IconComponent = ComponentType<LucideProps>;
 
@@ -21,16 +24,15 @@ function loadLucideIcon(name: LucideIconName): Promise<IconComponent | null> {
     return pending;
   }
 
-  const importer = dynamicIconImports[name];
-  if (!importer) {
-    return Promise.resolve(null);
-  }
-
-  const promise = importer()
-    .then((mod) => {
-      const Icon = mod.default as IconComponent;
-      iconModuleCache.set(name, Icon);
-      return Icon;
+  const promise = loadLucideIconCatalog()
+    .then(({ importers }) => {
+      const importer = importers[name];
+      if (!importer) return null;
+      return importer().then((mod) => {
+        const Icon = mod.default as IconComponent;
+        iconModuleCache.set(name, Icon);
+        return Icon;
+      });
     })
     .catch(() => null)
     .finally(() => {
@@ -58,10 +60,17 @@ export const DynamicLucideIcon = memo(function DynamicLucideIcon({
   className = "size-4",
   strokeWidth = 1.8,
 }: DynamicLucideIconProps) {
+  const isBuiltInStatic =
+    !name &&
+    (iconType === "github" ||
+      iconType === "mail" ||
+      iconType === "compass" ||
+      iconType === "layers");
+
   const resolvedName =
-    name && isValidLucideIconName(name)
+    !isBuiltInStatic && name && isValidLucideIconName(name)
       ? name
-      : iconType && isValidLucideIconName(iconType)
+      : !isBuiltInStatic && iconType && isValidLucideIconName(iconType)
         ? iconType
         : null;
 

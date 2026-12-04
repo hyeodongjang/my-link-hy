@@ -5,6 +5,8 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
+
   /* Brand */
   --blue-500: oklch(0.620 0.191 258);
   --blue-600: oklch(0.522 0.176 257);
@@ -169,6 +171,7 @@ dialog::backdrop {
 }
 
 .dark {
+  color-scheme: dark;
   --blue-500: oklch(0.630 0.192 258);
   --blue-50: oklch(0.300 0.062 267);
   --grey-900: oklch(1.000 0.000 0);
@@ -265,5 +268,26 @@ dialog::backdrop {
   }
   button:not(:disabled) {
     cursor: pointer;
+  }
+}
+
+/* Smooth theme cross-fade via View Transitions API */
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: var(--ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

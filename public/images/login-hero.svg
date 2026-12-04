@@ -1,0 +1,79 @@
+<svg width="480" height="420" viewBox="0 0 480 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <filter id="cardShadowLg" x="48" y="48" width="384" height="330" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset dy="16"/>
+      <feGaussianBlur stdDeviation="20"/>
+      <feComposite in2="hardAlpha" operator="out"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.098 0 0 0 0 0.122 0 0 0 0 0.157 0 0 0 0.08 0"/>
+      <feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow"/>
+      <feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow" result="shape"/>
+    </filter>
+    <filter id="pillShadow" x="152" y="182" width="248" height="128" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feFlood flood-opacity="0" result="BackgroundImageFix"/>
+      <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+      <feOffset dy="12"/>
+      <feGaussianBlur stdDeviation="14"/>
+      <feComposite in2="hardAlpha" operator="out"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.192 0 0 0 0 0.510 0 0 0 0 0.965 0 0 0 0.24 0"/>
+      <feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow"/>
+      <feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow" result="shape"/>
+    </filter>
+    <linearGradient id="blueOrb" x1="90" y1="68" x2="210" y2="188" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5BA0FF"/>
+      <stop offset="1" stop-color="#3182F6"/>
+    </linearGradient>
+    <linearGradient id="softRing" x1="290" y1="64" x2="392" y2="166" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E8F3FF"/>
+      <stop offset="1" stop-color="#CFE4FF"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle background ambient circles -->
+  <circle cx="150" cy="148" r="96" fill="#E8F3FF" opacity="0.7"/>
+  <circle cx="332" cy="264" r="88" fill="#E8F3FF" opacity="0.5"/>
+
+  <!-- Back floating tilted card -->
+  <g transform="rotate(-7 240 210)">
+    <rect x="108" y="88" width="232" height="244" rx="28" fill="#FFFFFF" stroke="#E5E8EB" stroke-width="1.5"/>
+    <rect x="134" y="116" width="52" height="52" rx="16" fill="#F2F4F6"/>
+    <rect x="200" y="126" width="94" height="12" rx="6" fill="#E5E8EB"/>
+    <rect x="200" y="146" width="62" height="10" rx="5" fill="#F2F4F6"/>
+  </g>
+
+  <!-- Main front glass/ceramic profile card -->
+  <g filter="url(#cardShadowLg)">
+    <rect x="120" y="82" width="240" height="248" rx="30" fill="#FFFFFF" stroke="#E5E8EB" stroke-width="1.5"/>
+
+    <!-- Profile avatar + skeleton lines -->
+    <circle cx="170" cy="134" r="24" fill="url(#blueOrb)"/>
+    <path d="M162.5 134C162.5 129.858 165.858 126.5 170 126.5C174.142 126.5 177.5 129.858 177.5 134" stroke="white" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="170" cy="126.5" r="4" fill="white" opacity="0.95"/>
+
+    <rect x="208" y="121" width="96" height="13" rx="6.5" fill="#191F28"/>
+    <rect x="208" y="142" width="64" height="9" rx="4.5" fill="#D1D6DB"/>
+
+    <!-- Link rows inside card -->
+    <rect x="144" y="182" width="192" height="44" rx="14" fill="#F2F4F6"/>
+    <circle cx="168" cy="204" r="10" fill="#FFFFFF"/>
+    <rect x="188" y="199" width="84" height="10" rx="5" fill="#8B95A1"/>
+
+    <rect x="144" y="238" width="192" height="44" rx="14" fill="#F2F4F6"/>
+    <circle cx="168" cy="260" r="10" fill="#FFFFFF"/>
+    <rect x="188" y="255" width="102" height="10" rx="5" fill="#B0B8C1"/>
+  </g>
+
+  <!-- Floating Toss Blue Link Pill -->
+  <g filter="url(#pillShadow)">
+    <rect x="192" y="206" width="176" height="58" rx="29" fill="#3182F6"/>
+    <g transform="translate(216 223)">
+      <path d="M10.5 13.5L13.5 10.5M8.25 17.25L6.75 18.75C5.09315 20.4069 2.40685 20.4069 0.75 18.75C-0.906854 17.0931 -0.906854 14.4069 0.75 12.75L4.5 9C6.15685 7.34315 8.84315 7.34315 10.5 9M15.75 6.75L17.25 5.25C18.9069 3.59315 21.5931 3.59315 23.25 5.25C24.9069 6.90685 24.9069 9.59315 23.25 11.25L19.5 15C17.8431 16.6569 15.1569 16.6569 13.5 15" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <rect x="254" y="229" width="86" height="12" rx="6" fill="#FFFFFF" opacity="0.95"/>
+  </g>
+
+  <!-- Floating accent ring top-right -->
+  <circle cx="348" cy="108" r="26" fill="url(#softRing)"/>
+  <circle cx="348" cy="108" r="11" fill="#3182F6"/>
+</svg>

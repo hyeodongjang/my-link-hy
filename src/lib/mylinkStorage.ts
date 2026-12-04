@@ -2,11 +2,15 @@ import {
   arrayUnion,
   collection,
   deleteDoc,
+  deleteField,
   doc,
+  getDoc,
   getDocs,
+  limit,
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   where,
@@ -39,7 +43,17 @@ export interface UserPreferences {
 }
 
 export type ThemePreset = "light" | "dark";
-export type AccentPreset = "blue" | "emerald" | "violet" | "orange" | "mono";
+export type AccentPreset =
+  | "red"
+  | "orange"
+  | "amber"
+  | "emerald"
+  | "teal"
+  | "blue"
+  | "violet"
+  | "rose"
+  | "brown"
+  | "mono";
 
 export type SocialPlatform =
   | "instagram"
@@ -62,7 +76,7 @@ export interface SocialLinkItem {
 
 export interface ProfileData {
   userId: string;
-  username: string;
+  displayName: string;
   nickname: string;
   bio: string;
   avatarUrl?: string;
@@ -83,11 +97,11 @@ export interface AnalyticsEvent {
 }
 
 export const DEFAULT_USER_ID = "user_hanyang_dev";
-export const DEFAULT_USERNAME = "hanyang_dev";
+export const DEFAULT_DISPLAY_NAME = "hanyang_dev";
 
 export const DEFAULT_PROFILE: ProfileData = {
   userId: DEFAULT_USER_ID,
-  username: DEFAULT_USERNAME,
+  displayName: DEFAULT_DISPLAY_NAME,
   nickname: "장현동",
   bio: "사용자 중심의 프로덕트를 만들고 기록하는 개발자예요",
   avatarInitials: "HY",
@@ -188,12 +202,26 @@ export const ACCENT_PRESETS: Record<
   AccentPreset,
   { label: string; light: string; dark: string; weakLight: string; weakDark: string }
 > = {
-  blue: {
-    label: "토스 블루",
-    light: "oklch(0.620 0.191 258)",
-    dark: "oklch(0.630 0.192 258)",
-    weakLight: "oklch(0.959 0.020 250)",
-    weakDark: "oklch(0.300 0.062 267)",
+  red: {
+    label: "토스 레드",
+    light: "oklch(0.641 0.208 21)",
+    dark: "oklch(0.665 0.205 21)",
+    weakLight: "oklch(0.958 0.022 21)",
+    weakDark: "oklch(0.295 0.065 21)",
+  },
+  orange: {
+    label: "웜 오렌지",
+    light: "oklch(0.680 0.180 48)",
+    dark: "oklch(0.730 0.175 48)",
+    weakLight: "oklch(0.960 0.028 52)",
+    weakDark: "oklch(0.300 0.055 48)",
+  },
+  amber: {
+    label: "골드 앰버",
+    light: "oklch(0.645 0.160 82)",
+    dark: "oklch(0.760 0.155 82)",
+    weakLight: "oklch(0.962 0.028 85)",
+    weakDark: "oklch(0.300 0.055 82)",
   },
   emerald: {
     label: "에메랄드",
@@ -202,6 +230,20 @@ export const ACCENT_PRESETS: Record<
     weakLight: "oklch(0.955 0.025 158)",
     weakDark: "oklch(0.280 0.055 158)",
   },
+  teal: {
+    label: "오션 틸",
+    light: "oklch(0.565 0.135 202)",
+    dark: "oklch(0.665 0.135 202)",
+    weakLight: "oklch(0.956 0.022 202)",
+    weakDark: "oklch(0.285 0.050 202)",
+  },
+  blue: {
+    label: "토스 블루",
+    light: "oklch(0.620 0.191 258)",
+    dark: "oklch(0.630 0.192 258)",
+    weakLight: "oklch(0.959 0.020 250)",
+    weakDark: "oklch(0.300 0.062 267)",
+  },
   violet: {
     label: "바이올렛",
     light: "oklch(0.560 0.195 285)",
@@ -209,12 +251,19 @@ export const ACCENT_PRESETS: Record<
     weakLight: "oklch(0.955 0.025 285)",
     weakDark: "oklch(0.285 0.060 285)",
   },
-  orange: {
-    label: "웜 오렌지",
-    light: "oklch(0.680 0.180 48)",
-    dark: "oklch(0.730 0.175 48)",
-    weakLight: "oklch(0.960 0.028 52)",
-    weakDark: "oklch(0.300 0.055 48)",
+  rose: {
+    label: "로즈 핑크",
+    light: "oklch(0.610 0.195 348)",
+    dark: "oklch(0.690 0.185 348)",
+    weakLight: "oklch(0.958 0.024 348)",
+    weakDark: "oklch(0.295 0.062 348)",
+  },
+  brown: {
+    label: "웜 브라운",
+    light: "oklch(0.535 0.073 39)",
+    dark: "oklch(0.659 0.097 41)",
+    weakLight: "oklch(0.956 0.016 40)",
+    weakDark: "oklch(0.290 0.032 39)",
   },
   mono: {
     label: "모노",
@@ -299,11 +348,26 @@ export function checkDuplicateLinkInStorage(
 }
 
 /**
- * Normalize handle string from route param (e.g. "/@hanyang_dev" or "%40hanyang_dev").
+ * Validate whether an avatar URL is a safe http(s) URL or raster image Data URL.
  */
-export function normalizeHandle(rawHandle: string): string {
-  const decoded = decodeURIComponent(rawHandle).trim().toLowerCase();
-  return decoded.startsWith("@") ? decoded.slice(1) : decoded;
+export function isSafeAvatarUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  if (/^data:image\/(jpeg|jpg|png|webp|gif);base64,[a-z0-9+/=]+$/i.test(trimmed)) {
+    return true;
+  }
+  return isValidHttpUrl(trimmed);
+}
+
+/**
+ * Normalize displayName string from route param (e.g. "/홍길동" or "/%ED%99%8D%EA%B8%B8%EB%8F%99").
+ */
+export function normalizeDisplayName(rawDisplayName: string): string {
+  try {
+    return decodeURIComponent(rawDisplayName).trim();
+  } catch {
+    return rawDisplayName.trim();
+  }
 }
 
 function toTimestampMs(value: unknown): number {
@@ -401,34 +465,79 @@ export interface AuthUserSummary {
   photoURL: string | null;
 }
 
-function buildInitials(name: string): string {
+export function buildInitials(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "ML";
   return trimmed.slice(0, 2).toUpperCase();
 }
 
-function buildUsernameFromAuth(authUser: AuthUserSummary): string {
+const RESERVED_DISPLAY_NAMES = new Set([
+  "api",
+  "login",
+  "logout",
+  "admin",
+  "settings",
+  "_next",
+  "favicon.ico",
+  "robots.txt",
+  "sitemap.xml",
+  DEFAULT_DISPLAY_NAME,
+]);
+
+const URL_SAFE_HANDLE_REGEX = /^[a-z0-9._-]{1,60}$/;
+
+function sanitizeDisplayNameCandidate(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "_")
+    .replace(/^[._-]+|[._-]+$/g, "")
+    .slice(0, 50);
+}
+
+function buildDisplayNameFromAuth(authUser: AuthUserSummary): string {
   const emailPrefix = authUser.email?.split("@")[0] ?? "";
-  const normalized = normalizeHandle(emailPrefix);
-  if (normalized.length >= 3) {
-    return normalized;
+  const sanitizedEmailPrefix = sanitizeDisplayNameCandidate(emailPrefix);
+  if (sanitizedEmailPrefix.length >= 2) {
+    if (RESERVED_DISPLAY_NAMES.has(sanitizedEmailPrefix)) {
+      return `${sanitizedEmailPrefix}_${authUser.uid.slice(0, 4).toLowerCase()}`;
+    }
+    return sanitizedEmailPrefix;
   }
+
   return `user_${authUser.uid.slice(0, 6).toLowerCase()}`;
+}
+
+function buildDisplayNameCandidates(baseHandle: string, uid: string): string[] {
+  const shortUid4 = uid.slice(0, 4).toLowerCase();
+  const shortUid6 = uid.slice(0, 6).toLowerCase();
+  const shortUid10 = uid.slice(0, 10).toLowerCase();
+  const safeBase = sanitizeDisplayNameCandidate(baseHandle) || `user_${shortUid6}`;
+
+  const rawCandidates = [
+    ...(RESERVED_DISPLAY_NAMES.has(safeBase) ? [] : [safeBase]),
+    `${safeBase.slice(0, 50)}_${shortUid4}`,
+    `${safeBase.slice(0, 48)}_${shortUid6}`,
+    `user_${shortUid10}`,
+  ];
+
+  return Array.from(new Set(rawCandidates));
 }
 
 export function syncAuthenticatedUserProfile(authUser: AuthUserSummary): ProfileData {
   const store = ensureMemoryStore();
   const existing = store.profiles[authUser.uid];
-  const nickname =
+  const rawNickname =
     authUser.displayName?.trim() ||
     authUser.email?.split("@")[0]?.trim() ||
     existing?.nickname ||
     "사용자";
-  const username = existing?.username || buildUsernameFromAuth(authUser);
+  const nickname = rawNickname.slice(0, 20);
+  const displayName = existing?.displayName || buildDisplayNameFromAuth(authUser);
 
   const mergedProfile: ProfileData = {
     userId: authUser.uid,
-    username,
+    displayName,
     nickname,
     bio: existing?.bio || "나만의 링크 허브를 관리하고 있어요",
     avatarUrl: authUser.photoURL ?? existing?.avatarUrl,
@@ -444,25 +553,137 @@ export function syncAuthenticatedUserProfile(authUser: AuthUserSummary): Profile
     ...store.profiles,
     [authUser.uid]: mergedProfile,
   };
+  if (!store.socialLinks.some((item) => item.userId === authUser.uid)) {
+    store.socialLinks = [
+      ...store.socialLinks,
+      ...normalizeFirestoreSocialLinks(authUser.uid, undefined),
+    ];
+  }
   store.isLoadingLinks = true;
   store.linksError = null;
   emitMyLinkChange();
 
   if (typeof window !== "undefined") {
-    void setDoc(
-      getUserProfileDoc(authUser.uid),
-      {
-        uid: authUser.uid,
-        username: mergedProfile.username,
-        nickname: mergedProfile.nickname,
-        email: mergedProfile.email,
-        avatarUrl: mergedProfile.avatarUrl ?? null,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true },
-    ).catch((error) => {
-      console.error("[MyLink] Failed to sync user profile to Firestore:", error);
-    });
+    const profileDocRef = getUserProfileDoc(authUser.uid);
+    void runTransaction(db, async (tx) => {
+      const docSnap = await tx.get(profileDocRef);
+
+      if (docSnap.exists()) {
+        const data = docSnap.data() as Record<string, unknown>;
+        const existingDisplayName =
+          typeof data.displayName === "string" && data.displayName.trim().length > 0
+            ? data.displayName.trim()
+            : typeof data.username === "string" && data.username.trim().length > 0
+              ? data.username.trim()
+              : "";
+        const hasDisplayName =
+          typeof data.displayName === "string" && data.displayName.trim().length > 0;
+        const hasUsernameField = "username" in data;
+
+        if (existingDisplayName) {
+          const normalizedHandle = existingDisplayName.toLowerCase();
+          if (URL_SAFE_HANDLE_REGEX.test(normalizedHandle) && !RESERVED_DISPLAY_NAMES.has(normalizedHandle)) {
+            const handleRef = getDisplayNameDoc(normalizedHandle);
+            const handleSnap = await tx.get(handleRef);
+            if (!handleSnap.exists()) {
+              tx.set(handleRef, {
+                uid: authUser.uid,
+                displayName: existingDisplayName,
+                createdAt: serverTimestamp(),
+              });
+            }
+          }
+
+          if (!hasDisplayName || hasUsernameField) {
+            const updatePayload: Record<string, unknown> = {
+              updatedAt: serverTimestamp(),
+            };
+            if (!hasDisplayName) {
+              updatePayload.displayName = existingDisplayName;
+            }
+            if (hasUsernameField) {
+              updatePayload.username = deleteField();
+            }
+            tx.set(profileDocRef, updatePayload, { merge: true });
+          }
+
+          return existingDisplayName;
+        }
+      }
+
+      const candidates = buildDisplayNameCandidates(mergedProfile.displayName, authUser.uid);
+      let chosenDisplayName = candidates[candidates.length - 1];
+      let chosenHandleRef = getDisplayNameDoc(chosenDisplayName);
+      let chosenHandleAlreadyExists = false;
+
+      for (const candidate of candidates) {
+        const handleRef = getDisplayNameDoc(candidate);
+        const handleSnap = await tx.get(handleRef);
+        const ownerUid = handleSnap.exists()
+          ? (handleSnap.data() as Record<string, unknown>).uid
+          : null;
+
+        if (!handleSnap.exists() || ownerUid === authUser.uid) {
+          chosenDisplayName = candidate;
+          chosenHandleRef = handleRef;
+          chosenHandleAlreadyExists = handleSnap.exists();
+          break;
+        }
+      }
+
+      if (!chosenHandleAlreadyExists) {
+        tx.set(chosenHandleRef, {
+          uid: authUser.uid,
+          displayName: chosenDisplayName,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      const existingDocData = docSnap.exists()
+        ? (docSnap.data() as Record<string, unknown>)
+        : null;
+
+      tx.set(
+        profileDocRef,
+        {
+          uid: authUser.uid,
+          displayName: chosenDisplayName,
+          nickname: mergedProfile.nickname,
+          bio: mergedProfile.bio,
+          email: mergedProfile.email,
+          avatarUrl: mergedProfile.avatarUrl ?? null,
+          avatarInitials: mergedProfile.avatarInitials,
+          themePreset: mergedProfile.themePreset,
+          accentColor: mergedProfile.accentColor,
+          showContactCta: mergedProfile.showContactCta,
+          ...(existingDocData && "username" in existingDocData
+            ? { username: deleteField() }
+            : {}),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      );
+
+      return chosenDisplayName;
+    })
+      .then((confirmedDisplayName) => {
+        if (!confirmedDisplayName) return;
+        const currentStore = ensureMemoryStore();
+        const currentProfile = currentStore.profiles[authUser.uid];
+        if (currentProfile && currentProfile.displayName !== confirmedDisplayName) {
+          currentStore.profiles = {
+            ...currentStore.profiles,
+            [authUser.uid]: {
+              ...currentProfile,
+              displayName: confirmedDisplayName,
+            },
+          };
+          emitMyLinkChange();
+        }
+      })
+      .catch((error) => {
+        console.error("[MyLink] Failed to sync user profile to Firestore:", error);
+      });
   }
 
   return mergedProfile;
@@ -484,13 +705,14 @@ export function clearAuthenticatedWorkspace(): void {
  * Load profile & links from the in-memory store, seeding with Mock Data if empty.
  */
 export function loadOrSeedMyLinkData(
-  username: string = DEFAULT_USERNAME,
+  displayName: string = DEFAULT_DISPLAY_NAME,
 ): { found: boolean; snapshot: MyLinkStateSnapshot } {
-  const normalizedTarget = normalizeHandle(username);
+  const normalizedTarget = normalizeDisplayName(displayName);
+  const targetLower = normalizedTarget.toLowerCase();
 
   if (typeof window === "undefined") {
     return {
-      found: normalizedTarget === DEFAULT_USERNAME,
+      found: targetLower === DEFAULT_DISPLAY_NAME,
       snapshot: {
         profile: { ...DEFAULT_PROFILE },
         links: [],
@@ -505,13 +727,13 @@ export function loadOrSeedMyLinkData(
 
   const store = ensureMemoryStore();
   const activeProfile =
-    store.activeUserId && normalizedTarget === DEFAULT_USERNAME
+    store.activeUserId && targetLower === DEFAULT_DISPLAY_NAME
       ? store.profiles[store.activeUserId]
       : undefined;
   const matchedProfile =
     activeProfile ??
     Object.values(store.profiles).find(
-      (p) => p.username.toLowerCase() === normalizedTarget,
+      (p) => p.displayName.toLowerCase() === targetLower,
     );
 
   if (!matchedProfile) {
@@ -537,9 +759,13 @@ export function loadOrSeedMyLinkData(
     )
     .sort(compareLinksByCreatedAtDesc);
 
-  const userSocials = store.socialLinks
-    .filter((s) => s.userId === matchedProfile.userId && s.isActive)
+  const existingSocials = store.socialLinks
+    .filter((s) => s.userId === matchedProfile.userId)
     .sort((a, b) => a.position - b.position);
+  const userSocials =
+    existingSocials.length > 0
+      ? existingSocials
+      : normalizeFirestoreSocialLinks(matchedProfile.userId, undefined);
 
   return {
     found: true,
@@ -599,24 +825,69 @@ const SERVER_NOT_FOUND_RESULT: MyLinkLoadResult = {
 };
 
 export function getMyLinkServerSnapshot(
-  username: string = DEFAULT_USERNAME,
+  displayName: string = DEFAULT_DISPLAY_NAME,
 ): MyLinkLoadResult {
-  const normalized = normalizeHandle(username);
-  return normalized === DEFAULT_USERNAME
+  const normalized = normalizeDisplayName(displayName).toLowerCase();
+  return normalized === DEFAULT_DISPLAY_NAME
     ? SERVER_FOUND_RESULT
     : SERVER_NOT_FOUND_RESULT;
 }
 
 export function getMyLinkClientSnapshot(
-  username: string = DEFAULT_USERNAME,
+  displayName: string = DEFAULT_DISPLAY_NAME,
 ): MyLinkLoadResult {
-  const key = normalizeHandle(username);
+  const key = normalizeDisplayName(displayName);
   if (cachedResult && cachedResultKey === key) {
     return cachedResult;
   }
   cachedResultKey = key;
   cachedResult = loadOrSeedMyLinkData(key);
   return cachedResult;
+}
+
+function buildProfilePatch(
+  current: ProfileData,
+  patch: Partial<ProfileData>,
+): { nextProfile: ProfileData; firestorePayload: Record<string, unknown> } {
+  const nextNickname =
+    typeof patch.nickname === "string" ? patch.nickname.trim() : current.nickname;
+  const nextAvatarInitials =
+    patch.avatarInitials ??
+    (typeof patch.nickname === "string"
+      ? buildInitials(nextNickname)
+      : current.avatarInitials);
+
+  const nextProfile: ProfileData = {
+    ...current,
+    ...patch,
+    nickname: nextNickname,
+    avatarInitials: nextAvatarInitials,
+  };
+
+  const firestorePayload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+
+  if ("displayName" in patch) firestorePayload.displayName = nextProfile.displayName;
+  if ("nickname" in patch) {
+    firestorePayload.nickname = nextProfile.nickname;
+    firestorePayload.avatarInitials = nextProfile.avatarInitials;
+  }
+  if ("bio" in patch) firestorePayload.bio = nextProfile.bio;
+  if ("email" in patch) firestorePayload.email = nextProfile.email;
+  if ("avatarUrl" in patch) {
+    firestorePayload.avatarUrl = nextProfile.avatarUrl ?? null;
+  }
+  if ("avatarInitials" in patch) {
+    firestorePayload.avatarInitials = nextProfile.avatarInitials;
+  }
+  if ("themePreset" in patch) firestorePayload.themePreset = nextProfile.themePreset;
+  if ("accentColor" in patch) firestorePayload.accentColor = nextProfile.accentColor;
+  if ("showContactCta" in patch) {
+    firestorePayload.showContactCta = nextProfile.showContactCta;
+  }
+
+  return { nextProfile, firestorePayload };
 }
 
 /**
@@ -632,27 +903,165 @@ export function updateProfileInStorage(
   const current = store.profiles[userId];
   if (!current) return null;
 
-  const updated = { ...current, ...patch };
+  const { nextProfile, firestorePayload } = buildProfilePatch(current, patch);
   store.profiles = {
     ...store.profiles,
-    [userId]: updated,
+    [userId]: nextProfile,
   };
   emitMyLinkChange();
 
   if (store.activeUserId === userId) {
-    void setDoc(
-      getUserProfileDoc(userId),
-      {
-        ...patch,
-        updatedAt: serverTimestamp(),
+    void setDoc(getUserProfileDoc(userId), firestorePayload, { merge: true }).catch(
+      (error) => {
+        console.error("[MyLink] Failed to persist profile update:", error);
       },
-      { merge: true },
-    ).catch((error) => {
-      console.error("[MyLink] Failed to persist profile update:", error);
-    });
+    );
   }
 
-  return updated;
+  return nextProfile;
+}
+
+/**
+ * Persist profile edits to Firestore and update the in-memory store upon completion.
+ */
+export async function saveProfileToFirestore(
+  userId: string,
+  patch: Partial<ProfileData>,
+): Promise<ProfileData> {
+  if (typeof window === "undefined") {
+    throw new Error("브라우저 환경에서만 프로필을 저장할 수 있어요.");
+  }
+
+  const store = ensureMemoryStore();
+  const current = store.profiles[userId];
+  if (!current) {
+    throw new Error("프로필 정보를 찾을 수 없어요.");
+  }
+
+  const { nextProfile, firestorePayload } = buildProfilePatch(current, patch);
+
+  if (store.activeUserId === userId) {
+    await setDoc(getUserProfileDoc(userId), firestorePayload, { merge: true });
+  }
+
+  store.profiles = {
+    ...store.profiles,
+    [userId]: nextProfile,
+  };
+  emitMyLinkChange();
+
+  return nextProfile;
+}
+
+/**
+ * Optimistically apply profile edits to the in-memory store immediately,
+ * persist to Firestore in the background, and roll back on failure.
+ */
+export function saveProfileOptimistically(
+  userId: string,
+  patch: Partial<ProfileData>,
+): { optimisticProfile: ProfileData; persistence: Promise<ProfileData> } {
+  if (typeof window === "undefined") {
+    throw new Error("브라우저 환경에서만 프로필을 저장할 수 있어요.");
+  }
+
+  const store = ensureMemoryStore();
+  const previousProfile = store.profiles[userId];
+  if (!previousProfile) {
+    throw new Error("프로필 정보를 찾을 수 없어요.");
+  }
+
+  const { nextProfile, firestorePayload } = buildProfilePatch(previousProfile, patch);
+
+  store.profiles = {
+    ...store.profiles,
+    [userId]: nextProfile,
+  };
+  emitMyLinkChange();
+
+  const persistence =
+    store.activeUserId === userId
+      ? setDoc(getUserProfileDoc(userId), firestorePayload, { merge: true })
+          .then(() => nextProfile)
+          .catch((error) => {
+            const latestStore = ensureMemoryStore();
+            latestStore.profiles = {
+              ...latestStore.profiles,
+              [userId]: previousProfile,
+            };
+            emitMyLinkChange();
+            throw error;
+          })
+      : Promise.resolve(nextProfile);
+
+  return { optimisticProfile: nextProfile, persistence };
+}
+
+/**
+ * Optimistically update a single social link URL in the in-memory store,
+ * persist the user's socialLinks array to Firestore, and roll back on failure.
+ */
+export function saveSocialLinkOptimistically(
+  userId: string,
+  socialId: string,
+  rawUrl: string,
+): { optimisticSocialLinks: SocialLinkItem[]; persistence: Promise<SocialLinkItem[]> } {
+  if (typeof window === "undefined") {
+    throw new Error("브라우저 환경에서만 소셜 링크를 저장할 수 있어요.");
+  }
+
+  const store = ensureMemoryStore();
+  const previousSocialLinks = store.socialLinks;
+  const currentUserSocials = store.socialLinks
+    .filter((item) => item.userId === userId)
+    .sort((a, b) => a.position - b.position);
+  const baseUserSocials =
+    currentUserSocials.length > 0
+      ? currentUserSocials
+      : normalizeFirestoreSocialLinks(userId, undefined);
+
+  const trimmedUrl = rawUrl.trim();
+  const hasTarget = baseUserSocials.some((item) => item.id === socialId);
+  if (!hasTarget) {
+    throw new Error("수정할 소셜 링크를 찾을 수 없어요.");
+  }
+
+  const nextUserSocials = baseUserSocials.map((item) =>
+    item.id === socialId
+      ? {
+          ...item,
+          url: trimmedUrl,
+          isActive: trimmedUrl.length > 0,
+        }
+      : item,
+  );
+
+  store.socialLinks = [
+    ...store.socialLinks.filter((item) => item.userId !== userId),
+    ...nextUserSocials,
+  ];
+  emitMyLinkChange();
+
+  const persistence =
+    store.activeUserId === userId
+      ? setDoc(
+          getUserProfileDoc(userId),
+          {
+            socialLinks: nextUserSocials,
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true },
+        )
+          .then(() => nextUserSocials)
+          .catch((error) => {
+            const latestStore = ensureMemoryStore();
+            latestStore.socialLinks = previousSocialLinks;
+            emitMyLinkChange();
+            throw error;
+          })
+      : Promise.resolve(nextUserSocials);
+
+  return { optimisticSocialLinks: nextUserSocials, persistence };
 }
 
 /**
@@ -708,6 +1117,10 @@ export interface AddLinkInput {
 
 function getUserProfileDoc(uid: string) {
   return doc(db, "users", uid);
+}
+
+function getDisplayNameDoc(handle: string) {
+  return doc(db, "displayNames", handle.toLowerCase());
 }
 
 function getUserLinksCollection(uid: string) {
@@ -1206,6 +1619,212 @@ export function subscribeFirestorePreferences(userId: string): () => void {
   );
 }
 
+function normalizeFirestoreSocialLinks(
+  userId: string,
+  rawSocialLinks: unknown,
+): SocialLinkItem[] {
+  const rawList = Array.isArray(rawSocialLinks) ? rawSocialLinks : [];
+
+  return DEFAULT_SOCIAL_LINKS.map((template) => {
+    const matched = rawList.find((entry) => {
+      if (!entry || typeof entry !== "object") return false;
+      const record = entry as Record<string, unknown>;
+      return record.platform === template.platform || record.id === template.id;
+    }) as Record<string, unknown> | undefined;
+
+    const rawUrl =
+      matched && typeof matched.url === "string"
+        ? matched.url.trim()
+        : template.url.trim();
+
+    const isActive =
+      rawUrl.length > 0
+        ? matched && typeof matched.isActive === "boolean"
+          ? matched.isActive
+          : true
+        : false;
+
+    return {
+      ...template,
+      userId,
+      url: rawUrl,
+      isActive,
+    };
+  });
+}
+
+function normalizeFirestoreProfile(
+  uid: string,
+  data: Record<string, unknown>,
+  fallback?: ProfileData,
+): ProfileData {
+  const base = fallback ?? {
+    ...DEFAULT_PROFILE,
+    userId: uid,
+    displayName: uid,
+    nickname: "사용자",
+    bio: "",
+    avatarUrl: undefined,
+    avatarInitials: "ML",
+    email: "",
+  };
+
+  const nextDisplayName =
+    typeof data.displayName === "string" && data.displayName.trim()
+      ? data.displayName.trim()
+      : base.displayName;
+
+  const nextNickname =
+    typeof data.nickname === "string" && data.nickname.trim()
+      ? data.nickname.trim()
+      : base.nickname;
+
+  const nextAvatarUrl =
+    data.avatarUrl === null
+      ? undefined
+      : typeof data.avatarUrl === "string" && data.avatarUrl.trim()
+        ? data.avatarUrl.trim()
+        : base.avatarUrl;
+
+  const nextAvatarInitials =
+    typeof data.avatarInitials === "string" && data.avatarInitials.trim()
+      ? data.avatarInitials.trim()
+      : buildInitials(nextNickname);
+
+  return {
+    ...base,
+    userId: uid,
+    displayName: nextDisplayName,
+    nickname: nextNickname,
+    avatarUrl: nextAvatarUrl,
+    avatarInitials: nextAvatarInitials,
+    ...(typeof data.bio === "string" ? { bio: data.bio } : {}),
+    ...(typeof data.email === "string" ? { email: data.email } : {}),
+    ...(typeof data.showContactCta === "boolean"
+      ? { showContactCta: data.showContactCta }
+      : {}),
+    ...(data.themePreset === "light" || data.themePreset === "dark"
+      ? { themePreset: data.themePreset }
+      : {}),
+    ...(typeof data.accentColor === "string" &&
+    Object.prototype.hasOwnProperty.call(ACCENT_PRESETS, data.accentColor)
+      ? { accentColor: data.accentColor as AccentPreset }
+      : {}),
+  };
+}
+
+export interface PublicProfileBundle {
+  profile: ProfileData;
+  links: StoredLinkItem[];
+  socialLinks: SocialLinkItem[];
+  customCategories: CustomCategoryItem[];
+  preferences: UserPreferences;
+}
+
+/**
+ * `displayName`으로 Firestore `users` 컬렉션을 검색하고,
+ * 해당 유저의 `users/{userId}/links` 및 카테고리/설정을 함께 조회합니다.
+ */
+export async function fetchPublicProfileByDisplayName(
+  rawDisplayName: string,
+): Promise<PublicProfileBundle | null> {
+  const targetName = normalizeDisplayName(rawDisplayName);
+  if (!targetName) return null;
+
+  let userId: string | null = null;
+  let userData: Record<string, unknown> | null = null;
+
+  const normalizedHandle = targetName.toLowerCase();
+  if (URL_SAFE_HANDLE_REGEX.test(normalizedHandle)) {
+    const handleSnap = await getDoc(getDisplayNameDoc(normalizedHandle));
+    if (handleSnap.exists()) {
+      const handleData = handleSnap.data() as Record<string, unknown>;
+      if (typeof handleData.uid === "string" && handleData.uid.trim()) {
+        const mappedUserSnap = await getDoc(getUserProfileDoc(handleData.uid.trim()));
+        if (mappedUserSnap.exists()) {
+          userId = mappedUserSnap.id;
+          userData = mappedUserSnap.data() as Record<string, unknown>;
+        }
+      }
+    }
+  }
+
+  if (!userId || !userData) {
+    const usersRef = collection(db, "users");
+    const userSnapshot = await getDocs(
+      query(usersRef, where("displayName", "==", targetName), limit(1)),
+    );
+
+    if (userSnapshot.empty) {
+      return null;
+    }
+
+    const userDoc = userSnapshot.docs[0];
+    userId = userDoc.id;
+    userData = userDoc.data() as Record<string, unknown>;
+  }
+
+  const profile = normalizeFirestoreProfile(userId, userData);
+
+  const [linksSnap, categoriesSnap, prefsSnap] = await Promise.all([
+    getDocs(query(getUserLinksCollection(userId), orderBy("createdAt", "desc"))),
+    getDocs(query(getUserCategoriesCollection(userId), orderBy("order", "asc"))),
+    getDoc(getUserPreferencesDoc(userId)),
+  ]);
+
+  const links: StoredLinkItem[] = [];
+  linksSnap.forEach((docSnap) => {
+    const parsed = normalizeFirestoreLink(
+      docSnap.id,
+      docSnap.data() as Record<string, unknown>,
+      userId,
+    );
+    if (parsed) {
+      links.push(parsed);
+    }
+  });
+
+  const customCategories: CustomCategoryItem[] = [];
+  categoriesSnap.forEach((docSnap) => {
+    const data = docSnap.data() as Record<string, unknown>;
+    const name = typeof data.name === "string" ? data.name.trim() : "";
+    const iconName =
+      typeof data.iconName === "string" ? data.iconName.trim() : "folder";
+    if (!name) return;
+
+    customCategories.push({
+      id: docSnap.id,
+      name,
+      iconName,
+      order: typeof data.order === "number" ? data.order : 999,
+      createdAt: toIsoDateString(
+        data.createdAt ?? data.serverCreatedAt,
+        new Date(0).toISOString(),
+      ),
+    });
+  });
+
+  const prefsData = prefsSnap.exists()
+    ? (prefsSnap.data() as Record<string, unknown>)
+    : null;
+  const preferences: UserPreferences = {
+    deletedDefaultCategories:
+      prefsData && Array.isArray(prefsData.deletedDefaultCategories)
+        ? prefsData.deletedDefaultCategories.filter(
+            (v): v is string => typeof v === "string",
+          )
+        : [],
+  };
+
+  return {
+    profile,
+    links: links.sort(compareLinksByCreatedAtDesc),
+    socialLinks: normalizeFirestoreSocialLinks(userId, userData.socialLinks),
+    customCategories,
+    preferences,
+  };
+}
+
 /**
  * Firestore 유저 프로필 문서(`users/{uid}`)를 실시간 구독해 테마/소개 등을 동기화합니다.
  */
@@ -1226,27 +1845,13 @@ export function subscribeFirestoreProfile(userId: string): () => void {
       const data = docSnap.data() as Record<string, unknown>;
       store.profiles = {
         ...store.profiles,
-        [uid]: {
-          ...current,
-          ...(typeof data.username === "string" && data.username.trim()
-            ? { username: data.username.trim() }
-            : {}),
-          ...(typeof data.nickname === "string" && data.nickname.trim()
-            ? { nickname: data.nickname.trim() }
-            : {}),
-          ...(typeof data.bio === "string" ? { bio: data.bio } : {}),
-          ...(data.themePreset === "light" || data.themePreset === "dark"
-            ? { themePreset: data.themePreset }
-            : {}),
-          ...(data.accentColor === "blue" ||
-          data.accentColor === "emerald" ||
-          data.accentColor === "violet" ||
-          data.accentColor === "orange" ||
-          data.accentColor === "mono"
-            ? { accentColor: data.accentColor }
-            : {}),
-        },
+        [uid]: normalizeFirestoreProfile(uid, data, current),
       };
+      const nextSocials = normalizeFirestoreSocialLinks(uid, data.socialLinks);
+      store.socialLinks = [
+        ...store.socialLinks.filter((item) => item.userId !== uid),
+        ...nextSocials,
+      ];
       emitMyLinkChange();
     },
     (error) => {

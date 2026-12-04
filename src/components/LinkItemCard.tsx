@@ -1,11 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import dynamic from "next/dynamic";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { Check, ChevronRight, Copy, Pencil, Trash2 } from "lucide-react";
 import { EmailModalTrigger } from "@/components/EmailModalTrigger";
-import { InlineEditLinkCard } from "@/components/InlineEditLinkCard";
 import { SiteLogo } from "@/components/SiteLogo";
+
+const InlineEditLinkCard = dynamic(
+  () =>
+    import("@/components/InlineEditLinkCard").then((m) => m.InlineEditLinkCard),
+  { ssr: false },
+);
 import type {
   CategoryOptionItem,
   StoredLinkItem,
@@ -36,7 +42,7 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 interface LinkItemCardProps {
   item: StoredLinkItem;
   onSelect: (linkId: string) => void;
-  onCopy?: (message: string) => void;
+  onCopy?: (message: string, type?: "success" | "error") => void;
   isEditing?: boolean;
   userId?: string;
   categories?: CategoryOptionItem[];
@@ -82,7 +88,7 @@ export function LinkItemCard({
 
     const ok = await copyTextToClipboard(copyValue);
     if (!ok) {
-      onCopy?.("복사하지 못했어요. 직접 선택해서 복사해 주세요");
+      onCopy?.("복사하지 못했어요. 직접 선택해서 복사해 주세요", "error");
       return;
     }
 
@@ -98,6 +104,7 @@ export function LinkItemCard({
       isEmailCard
         ? "이메일 주소를 클립보드에 복사했어요"
         : "링크 주소를 클립보드에 복사했어요",
+      "success",
     );
   };
 

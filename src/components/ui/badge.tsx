@@ -17,7 +17,7 @@ const badgeVariants = cva(
           "bg-destructive/10 text-destructive focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:focus-visible:ring-destructive/40",
       },
       size: {
-        sm: "px-2 py-0.5 text-[11px]",
+        sm: "px-2.5 py-1 text-[11px]",
         md: "px-3 py-1 text-[12px]",
         lg: "px-3 py-1 text-[13px]",
       },
