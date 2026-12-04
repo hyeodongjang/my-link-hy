@@ -98,6 +98,12 @@ export interface AnalyticsEvent {
   createdAt: string;
 }
 
+export interface DailyStatItem {
+  date: string;
+  totalClicks: number;
+  uniqueClicks: number;
+}
+
 export const DEFAULT_USER_ID = "user_hanyang_dev";
 export const DEFAULT_DISPLAY_NAME = "hanyang_dev";
 
@@ -1166,7 +1172,29 @@ export function recordLinkClickInStorage(
 }
 
 /**
- * Atomically increment click counters in Firestore (`users/{uid}/links/{linkId}`).
+ * Format a Date object into a local `YYYY-MM-DD` key.
+ */
+export function formatLocalDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function buildRecentDateKeys(days: number): string[] {
+  const keys: string[] = [];
+  const today = new Date();
+  for (let offset = days - 1; offset >= 0; offset -= 1) {
+    const target = new Date(today);
+    target.setDate(today.getDate() - offset);
+    keys.push(formatLocalDateKey(target));
+  }
+  return keys;
+}
+
+/**
+ * Atomically increment click counters in Firestore (`users/{uid}/links/{linkId}`)
+ * and record daily aggregated click stats (`users/{uid}/dailyStats/{dateKey}`).
  */
 export async function recordLinkClickInFirestore(
   userId: string,
@@ -1176,14 +1204,99 @@ export async function recordLinkClickInFirestore(
   const uid = userId.trim();
   if (!uid || !linkId) return;
 
+  const nowIso = new Date().toISOString();
+  const dateKey = formatLocalDateKey();
   const linkDocRef = doc(getUserLinksCollection(uid), linkId);
+  const dailyStatRef = doc(getUserDailyStatsCollection(uid), dateKey);
+
   await updateDoc(linkDocRef, {
     clickCount: increment(1),
     totalClicks: increment(1),
     ...(isUnique ? { uniqueClicks: increment(1) } : {}),
-    updatedAt: new Date().toISOString(),
+    updatedAt: nowIso,
     serverUpdatedAt: serverTimestamp(),
   });
+
+  try {
+    await updateDoc(dailyStatRef, {
+      totalClicks: increment(1),
+      ...(isUnique ? { uniqueClicks: increment(1) } : {}),
+      updatedAt: nowIso,
+      serverUpdatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? String((error as { code?: unknown }).code)
+        : "";
+    if (code === "not-found" || code === "permission-denied") {
+      try {
+        await setDoc(dailyStatRef, {
+          date: dateKey,
+          totalClicks: 1,
+          uniqueClicks: isUnique ? 1 : 0,
+          updatedAt: nowIso,
+          serverUpdatedAt: serverTimestamp(),
+        });
+      } catch (setError) {
+        const setCode =
+          typeof setError === "object" && setError !== null && "code" in setError
+            ? String((setError as { code?: unknown }).code)
+            : "";
+        if (setCode === "permission-denied") {
+          console.warn(
+            "[MyLink] dailyStats write skipped (deploy firestore.rules to enable daily stats).",
+          );
+          return;
+        }
+        throw setError;
+      }
+    } else {
+      throw error;
+    }
+  }
+}
+
+/**
+ * Fetch daily click statistics for the last `days` days from `users/{uid}/dailyStats`,
+ * filling missing dates with zeros in chronological order.
+ */
+export async function fetchDailyStatsFromFirestore(
+  userId: string,
+  days: 7 | 30 = 7,
+): Promise<DailyStatItem[]> {
+  const uid = userId.trim();
+  const dateKeys = buildRecentDateKeys(days);
+  if (!uid || dateKeys.length === 0) {
+    return dateKeys.map((date) => ({ date, totalClicks: 0, uniqueClicks: 0 }));
+  }
+
+  const startDateKey = dateKeys[0];
+  const statsQuery = query(
+    getUserDailyStatsCollection(uid),
+    where("date", ">=", startDateKey),
+    orderBy("date", "asc"),
+  );
+  const snapshot = await getDocs(statsQuery);
+  const byDate = new Map<string, DailyStatItem>();
+
+  snapshot.forEach((docSnap) => {
+    const data = docSnap.data() as Record<string, unknown>;
+    const date = typeof data.date === "string" ? data.date : docSnap.id;
+    const totalClicks =
+      typeof data.totalClicks === "number" && Number.isFinite(data.totalClicks)
+        ? Math.max(0, data.totalClicks)
+        : 0;
+    const uniqueClicks =
+      typeof data.uniqueClicks === "number" && Number.isFinite(data.uniqueClicks)
+        ? Math.max(0, data.uniqueClicks)
+        : 0;
+    byDate.set(date, { date, totalClicks, uniqueClicks });
+  });
+
+  return dateKeys.map(
+    (date) => byDate.get(date) ?? { date, totalClicks: 0, uniqueClicks: 0 },
+  );
 }
 
 /**
@@ -1236,6 +1349,10 @@ function getDisplayNameDoc(handle: string) {
 
 function getUserLinksCollection(uid: string) {
   return collection(db, "users", uid, "links");
+}
+
+function getUserDailyStatsCollection(uid: string) {
+  return collection(db, "users", uid, "dailyStats");
 }
 
 function getUserCategoriesCollection(uid: string) {

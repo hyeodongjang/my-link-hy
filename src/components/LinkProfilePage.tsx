@@ -13,6 +13,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  BarChart3,
   ChevronDown,
   Compass,
   ExternalLink,
@@ -22,6 +23,7 @@ import {
   Mail,
   Moon,
   MousePointerClick,
+  Pencil,
   Search,
   Share2,
   Sun,
@@ -198,6 +200,7 @@ export function LinkProfilePage({
   const [publicThemeOverride, setPublicThemeOverride] = useState<"light" | "dark" | null>(
     null,
   );
+  const [failedHeaderAvatarUrl, setFailedHeaderAvatarUrl] = useState<string | null>(null);
   const {
     user,
     isAuthLoading,
@@ -263,6 +266,10 @@ export function LinkProfilePage({
   const { profile, links, socialLinks, isLoadingLinks, linksError } = activeSnapshot;
   const isEditorMode = !isPublicRoute && !isPreview && Boolean(user);
   const isOwnerViewer = isEditorMode || Boolean(user && user.uid === profile.userId);
+  const showPublicPreviewBadge =
+    (isPreview && isOwnerViewer) ||
+    (isPublicRoute &&
+      Boolean(resolvedPublicBundle && user && resolvedPublicBundle.profile.userId === user.uid));
   const effectiveThemePreset =
     isPublicRoute && publicThemeOverride
       ? publicThemeOverride
@@ -510,6 +517,10 @@ export function LinkProfilePage({
   const myDisplayName =
     myProfile.displayName || user?.displayName?.trim() || DEFAULT_PROFILE.displayName;
   const myPublicPath = `/${encodeURIComponent(myDisplayName)}`;
+  const headerAvatarSrc =
+    myProfile.avatarUrl && myProfile.avatarUrl !== failedHeaderAvatarUrl
+      ? myProfile.avatarUrl
+      : null;
 
   if (isPublicRoute && !effectivePublicLoading && !resolvedPublicBundle) {
     return (
@@ -527,15 +538,49 @@ export function LinkProfilePage({
     >
       {/* TopAppBar (56px) */}
       <header className="sticky top-0 z-30 border-b border-[var(--grey-200)] bg-[color-mix(in_oklch,var(--white)_88%,transparent)] backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-[1040px] items-center justify-between gap-2 px-3 sm:px-4 md:px-6">
-          <Link
-            href="/"
-            className="shrink-0 text-[16px] font-bold tracking-[-0.02em] text-[var(--grey-900)] sm:text-[18px]"
-          >
-            MyLink
-          </Link>
+        <div className="mx-auto flex h-14 max-w-[1040px] items-center justify-between gap-1.5 px-3 sm:gap-2 sm:px-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+            <Link
+              href="/"
+              className="shrink-0 text-[15px] font-bold tracking-[-0.02em] text-[var(--grey-900)] transition-opacity hover:opacity-80 sm:text-[18px]"
+            >
+              MyLink
+            </Link>
 
-          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {(isEditorMode || showPublicPreviewBadge) && (
+              <>
+                <span
+                  className="h-3.5 w-px shrink-0 bg-[var(--grey-200)] sm:h-4"
+                  aria-hidden="true"
+                />
+                <div className="inline-flex min-w-0 items-center gap-1 rounded-full bg-[var(--grey-100)] px-2 py-0.5 sm:gap-1.5 sm:px-2.5 sm:py-1">
+                  {isEditorMode ? (
+                    <Pencil
+                      className="size-3 shrink-0 text-[var(--mylink-accent,var(--blue-500))] sm:size-3.5"
+                      strokeWidth={2.2}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <ExternalLink
+                      className="size-3 shrink-0 text-[var(--mylink-accent,var(--blue-500))] sm:size-3.5"
+                      strokeWidth={2.2}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="truncate text-[11px] font-semibold tracking-[-0.01em] text-[var(--grey-800)] sm:text-[14px]">
+                    <span className="sm:hidden">
+                      {isEditorMode ? "수정하기" : "미리보기"}
+                    </span>
+                    <span className="hidden sm:inline">
+                      {isEditorMode ? "내 페이지 수정하기" : "공개 페이지 미리보기"}
+                    </span>
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <Button
               type="button"
               variant="outline"
@@ -543,7 +588,7 @@ export function LinkProfilePage({
               onClick={handleToggleTheme}
               aria-label={isDark ? "라이트 모드로 전환" : "다크 모드로 전환"}
               title={isDark ? "라이트 모드로 전환" : "다크 모드로 전환"}
-              className="relative size-9 shrink-0 rounded-full border-[var(--grey-200)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-100)]"
+              className="relative size-8 shrink-0 rounded-full border-[var(--grey-200)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-100)] sm:size-9"
             >
               <Sun
                 className={`size-[17px] transition-[opacity,transform] duration-200 ease-[var(--ease)] ${
@@ -590,7 +635,7 @@ export function LinkProfilePage({
                     type="button"
                     variant="outline"
                     onClick={handleCopyProfileUrl}
-                    className="h-9 shrink-0 gap-1 rounded-full border-[var(--grey-200)] bg-[var(--white)] px-2.5 text-[12px] font-semibold whitespace-nowrap text-[var(--grey-800)] hover:bg-[var(--grey-100)] sm:gap-1.5 sm:px-3.5 sm:text-[13px]"
+                    className="h-8 shrink-0 gap-1 rounded-full border-[var(--grey-200)] bg-[var(--white)] px-2 text-[11px] font-semibold whitespace-nowrap text-[var(--grey-800)] hover:bg-[var(--grey-100)] sm:h-9 sm:gap-1.5 sm:px-3.5 sm:text-[13px]"
                   >
                     <Share2 className="size-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
                     <span className="md:hidden">공유</span>
@@ -601,17 +646,18 @@ export function LinkProfilePage({
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     aria-label="프로필 메뉴 열기"
-                    className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--grey-200)] bg-[var(--white)] px-2 text-[12px] font-semibold whitespace-nowrap text-[var(--grey-700)] transition-colors duration-[120ms] outline-none hover:bg-[var(--grey-100)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 sm:px-3 sm:text-[13px]"
+                    className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[var(--grey-200)] bg-[var(--white)] px-1.5 text-[12px] font-semibold whitespace-nowrap text-[var(--grey-700)] transition-colors duration-[120ms] outline-none hover:bg-[var(--grey-100)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 sm:h-9 sm:gap-1.5 sm:px-3 sm:text-[13px]"
                   >
-                    {user.photoURL ? (
+                    {headerAvatarSrc ? (
                       <Image
-                        src={user.photoURL}
+                        src={headerAvatarSrc}
                         alt=""
                         width={20}
                         height={20}
                         unoptimized
                         referrerPolicy="no-referrer"
-                        className="size-5 shrink-0 rounded-full object-cover"
+                        onError={() => setFailedHeaderAvatarUrl(headerAvatarSrc)}
+                        className="size-5 shrink-0 rounded-full border border-[var(--grey-200)] bg-[var(--grey-100)] object-cover"
                       />
                     ) : (
                       <span
@@ -644,16 +690,8 @@ export function LinkProfilePage({
 
                     <DropdownMenuSeparator />
 
-                    <DropdownMenuLinkItem
-                      render={
-                        <Link
-                          href="/"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        />
-                      }
-                    >
-                      <ExternalLink
+                    <DropdownMenuLinkItem render={<Link href="/" />}>
+                      <Pencil
                         className="size-4 shrink-0 text-[var(--grey-500)]"
                         strokeWidth={1.9}
                         aria-hidden="true"
@@ -661,21 +699,22 @@ export function LinkProfilePage({
                       <span>내 페이지 수정하기</span>
                     </DropdownMenuLinkItem>
 
-                    <DropdownMenuLinkItem
-                      render={
-                        <Link
-                          href={myPublicPath}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                        />
-                      }
-                    >
+                    <DropdownMenuLinkItem render={<Link href={myPublicPath} />}>
                       <ExternalLink
                         className="size-4 shrink-0 text-[var(--grey-500)]"
                         strokeWidth={1.9}
                         aria-hidden="true"
                       />
                       <span>공개 페이지 미리보기</span>
+                    </DropdownMenuLinkItem>
+
+                    <DropdownMenuLinkItem render={<Link href="/stats" />}>
+                      <BarChart3
+                        className="size-4 shrink-0 text-[var(--grey-500)]"
+                        strokeWidth={1.9}
+                        aria-hidden="true"
+                      />
+                      <span>클릭 통계</span>
                     </DropdownMenuLinkItem>
 
                     <DropdownMenuSeparator />

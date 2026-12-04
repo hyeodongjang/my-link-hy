@@ -20,7 +20,7 @@ service cloud.firestore {
     //      - avatarInitials: string (optional, 0..10 chars)
     //      - email: string (optional, valid email or empty string, <= 320 chars)
     //      - themePreset: string (optional, 'light' | 'dark')
-    //      - accentColor: string (optional, 'blue' | 'emerald' | 'violet' | 'orange' | 'mono')
+    //      - accentColor: string (optional, 'red' | 'orange' | 'amber' | 'emerald' | 'teal' | 'blue' | 'violet' | 'rose' | 'brown' | 'mono')
     //      - showContactCta: bool (optional)
     //      - socialLinks: list (optional, max 10 items; each item: {id, userId, platform, label?, url, position, isActive})
     //      - createdAt: timestamp (optional, immutable)
@@ -70,7 +70,17 @@ service cloud.firestore {
     //    Fields:
     //      - deletedDefaultCategories: list (optional, max 50 items)
     //
-    // 6. Collection: displayNames
+    // 6. Subcollection: users/{userId}/dailyStats
+    //    Document ID: {dateKey} (YYYY-MM-DD 형식)
+    //    Purpose: 사용자별 일별 클릭 통계
+    //    Fields:
+    //      - date: string (required, immutable, must match {dateKey})
+    //      - totalClicks: number (required, 0..1000000000)
+    //      - uniqueClicks: number (optional, 0..1000000000)
+    //      - updatedAt: string (required, ISO 8601)
+    //      - serverUpdatedAt: timestamp (optional)
+    //
+    // 7. Collection: displayNames
     //    Document ID: {handle} (소문자 URL-safe 핸들, 1..60 chars, ^[a-z0-9._-]{1,60}$)
     //    Purpose: 사용자 고유 핸들(displayName) 예약 및 공개 프로필 조회용 매핑 (변경 시 트랜잭션으로 기존 삭제 후 재생성)
     //    Fields:
@@ -190,7 +200,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'avatarInitials', 0, 10) &&
         (!('email' in data) || data.email == '' || isValidEmail(data.email)) &&
         (!('themePreset' in data) || data.themePreset in ['light', 'dark']) &&
-        (!('accentColor' in data) || data.accentColor in ['blue', 'emerald', 'violet', 'orange', 'mono']) &&
+        (!('accentColor' in data) || data.accentColor in ['red', 'orange', 'amber', 'emerald', 'teal', 'blue', 'violet', 'rose', 'brown', 'mono']) &&
         (!('showContactCta' in data) || data.showContactCta is bool) &&
         (!('socialLinks' in data) ||
          (data.socialLinks is list && data.socialLinks.size() <= 10)) &&
@@ -312,6 +322,59 @@ service cloud.firestore {
           data.deletedDefaultCategories.size() <= 50));
     }
 
+    function isValidDailyStats(data, dateKey) {
+      return dateKey is string &&
+        dateKey.matches("^\\d{4}-\\d{2}-\\d{2}$") &&
+        hasOnlyAllowedFields([
+          'date',
+          'totalClicks',
+          'uniqueClicks',
+          'updatedAt',
+          'serverUpdatedAt'
+        ]) &&
+        hasRequiredFields([
+          'date',
+          'totalClicks',
+          'updatedAt'
+        ]) &&
+        data.date is string && data.date == dateKey &&
+        data.totalClicks is number && data.totalClicks >= 0 && data.totalClicks <= 1000000000 &&
+        (!('uniqueClicks' in data) ||
+         (data.uniqueClicks is number && data.uniqueClicks >= 0 && data.uniqueClicks <= 1000000000)) &&
+        isValidDateString(data.updatedAt) &&
+        (!('serverUpdatedAt' in data) || data.serverUpdatedAt is timestamp);
+    }
+
+    function isValidDailyStatsCreate(dateKey) {
+      return isValidDailyStats(request.resource.data, dateKey) &&
+        request.resource.data.totalClicks == 1 &&
+        (!('uniqueClicks' in request.resource.data) ||
+         request.resource.data.uniqueClicks in [0, 1]);
+    }
+
+    function isValidDailyStatsUpdate(dateKey) {
+      let prevTotalClicks = ('totalClicks' in resource.data && resource.data.totalClicks is number)
+        ? resource.data.totalClicks
+        : 0;
+      let prevUniqueClicks = ('uniqueClicks' in resource.data && resource.data.uniqueClicks is number)
+        ? resource.data.uniqueClicks
+        : 0;
+
+      return isValidDailyStats(request.resource.data, dateKey) &&
+        areImmutableFieldsUnchanged(['date']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'totalClicks',
+          'uniqueClicks',
+          'updatedAt',
+          'serverUpdatedAt'
+        ]) &&
+        request.resource.data.totalClicks == prevTotalClicks + 1 &&
+        ((!('uniqueClicks' in resource.data) && !('uniqueClicks' in request.resource.data)) ||
+         ('uniqueClicks' in request.resource.data &&
+          (request.resource.data.uniqueClicks == prevUniqueClicks ||
+           request.resource.data.uniqueClicks == prevUniqueClicks + 1)));
+    }
+
     function isValidDisplayNameReservation(data, handle) {
       return handle is string &&
         handle.matches("^[a-z0-9._-]{1,60}$") &&
@@ -385,6 +448,14 @@ service cloud.firestore {
           isValidPreferences(request.resource.data);
         allow update: if isOwner(userId) &&
           isValidPreferences(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      // 일별 클릭 통계 (users/{userId}/dailyStats/{dateKey})
+      match /dailyStats/{dateKey} {
+        allow read: if isOwner(userId);
+        allow create: if isValidDailyStatsCreate(dateKey);
+        allow update: if isValidDailyStatsUpdate(dateKey);
         allow delete: if isOwner(userId);
       }
     }
