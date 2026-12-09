@@ -115,6 +115,7 @@ export function ProfileHeader({
 
   const avatarButtonRef = useRef<HTMLButtonElement>(null);
   const avatarPopoverRef = useRef<HTMLFormElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const uploadButtonRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const nicknameTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -352,10 +353,17 @@ export function ProfileHeader({
     setEditingField("social");
   };
 
+  const submitSocialUrl = () => {
+    if (isProcessingImage) return;
+    const savedOrValid = commitSocialLink({ closeAfter: true });
+    if (!savedOrValid) {
+      socialInputRef.current?.focus();
+    }
+  };
+
   const handleSaveSocialUrl = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isProcessingImage) return;
-    commitSocialLink({ closeAfter: true });
+    submitSocialUrl();
   };
 
   const handleSocialInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -420,8 +428,7 @@ export function ProfileHeader({
     }
   };
 
-  const handleSaveAvatarUrl = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const submitAvatarUrl = () => {
     if (isProcessingImage) return;
 
     const trimmed = draftValue.trim();
@@ -430,6 +437,7 @@ export function ProfileHeader({
 
     if (nextAvatarUrl && !isSafeAvatarUrl(nextAvatarUrl)) {
       setFieldError("http://, https:// 주소 또는 이미지 파일을 사용해 주세요.");
+      avatarInputRef.current?.focus();
       return;
     }
 
@@ -440,6 +448,11 @@ export function ProfileHeader({
 
     setFailedAvatarUrl(null);
     applyOptimisticPatch({ avatarUrl: nextAvatarUrl });
+  };
+
+  const handleSaveAvatarUrl = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    submitAvatarUrl();
   };
 
   const commitNickname = () => {
@@ -627,6 +640,7 @@ export function ProfileHeader({
 
           <div className="mt-2.5 flex items-center gap-1.5">
             <Input
+              ref={avatarInputRef}
               type="url"
               value={draftValue.startsWith("data:image/") ? "" : draftValue}
               onChange={(e) => {
@@ -634,6 +648,7 @@ export function ProfileHeader({
                 setDraftValue(e.target.value);
               }}
               disabled={isProcessingImage}
+              aria-invalid={Boolean(fieldError)}
               placeholder={
                 draftValue.startsWith("data:image/")
                   ? "새 이미지 URL 입력"
@@ -643,9 +658,10 @@ export function ProfileHeader({
               className="h-9 flex-1 rounded-[10px] border-[var(--grey-200)] bg-[var(--grey-50)] px-3 text-left text-[12px]"
             />
             <Button
-              type="submit"
+              type="button"
               size="sm"
               disabled={isProcessingImage}
+              onClick={submitAvatarUrl}
               className="h-9 shrink-0 rounded-[10px] border-transparent px-3 text-[12px] font-semibold text-white hover:opacity-95"
               style={{ backgroundColor: "var(--mylink-accent)" }}
             >
@@ -927,8 +943,9 @@ export function ProfileHeader({
                     }`}
                   />
                   <Button
-                    type="submit"
+                    type="button"
                     size="sm"
+                    onClick={submitSocialUrl}
                     className="h-9 shrink-0 rounded-[10px] border-transparent px-3 text-[12px] font-semibold text-white hover:opacity-95"
                     style={{ backgroundColor: "var(--mylink-accent)" }}
                   >

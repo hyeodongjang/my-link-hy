@@ -222,7 +222,7 @@ export function LinkProfilePage({
     (isPublicRoute &&
       Boolean(resolvedPublicBundle && user && resolvedPublicBundle.profile.userId === user.uid));
   const effectiveThemePreset =
-    isPublicRoute && publicThemeOverride
+    !isEditorMode && publicThemeOverride
       ? publicThemeOverride
       : profile.themePreset;
   const isDark = effectiveThemePreset === "dark";
@@ -492,7 +492,7 @@ export function LinkProfilePage({
       className="flex min-h-dvh flex-col bg-[var(--grey-background)] text-[var(--grey-900)]"
     >
       {/* TopAppBar (56px) */}
-      <header className="sticky top-0 z-30 border-b border-[var(--grey-200)] bg-[color-mix(in_oklch,var(--white)_88%,transparent)] backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 max-w-[1040px] items-center justify-between gap-1.5 px-3 sm:gap-2 sm:px-4 md:px-6">
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
             <Link
