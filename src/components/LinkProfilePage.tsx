@@ -491,13 +491,13 @@ export function LinkProfilePage({
       style={accentVars}
       className="flex min-h-dvh flex-col bg-[var(--grey-background)] text-[var(--grey-900)]"
     >
-      {/* TopAppBar (56px) */}
+      {/* TopAppBar (60px / 64px) */}
       <header className="sticky top-0 z-30 border-b border-border bg-card/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-[1040px] items-center justify-between gap-1.5 px-3 sm:gap-2 sm:px-4 md:px-6">
+        <div className="mx-auto flex h-15 max-w-[1040px] items-center justify-between gap-1.5 px-3 sm:h-16 sm:gap-2 sm:px-4 md:px-6">
           <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
             <Link
               href="/"
-              className="shrink-0 text-[15px] font-bold tracking-[-0.02em] text-[var(--grey-900)] transition-opacity hover:opacity-80 sm:text-[18px]"
+              className="shrink-0 text-[17px] font-bold tracking-[-0.02em] text-[var(--grey-900)] transition-opacity hover:opacity-80 sm:text-[20px]"
             >
               MyLink
             </Link>
@@ -543,7 +543,7 @@ export function LinkProfilePage({
               onClick={handleToggleTheme}
               aria-label={isDark ? "라이트 모드로 전환" : "다크 모드로 전환"}
               title={isDark ? "라이트 모드로 전환" : "다크 모드로 전환"}
-              className="relative size-8 shrink-0 rounded-full border-[var(--grey-200)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-100)] sm:size-9"
+              className="relative size-9 shrink-0 rounded-full border-[var(--grey-200)] bg-[var(--white)] text-[var(--grey-700)] hover:bg-[var(--grey-100)] sm:size-10"
             >
               <Sun
                 className={`size-[17px] transition-[opacity,transform] duration-200 ease-[var(--ease)] ${
@@ -691,7 +691,7 @@ export function LinkProfilePage({
                 variant="outline"
                 onClick={handleGoogleSignIn}
                 disabled={isSigningIn}
-                className="h-9 shrink-0 gap-1.5 rounded-full border-[var(--grey-200)] bg-[var(--white)] px-3 text-[12px] font-semibold whitespace-nowrap text-[var(--grey-800)] hover:bg-[var(--grey-100)] sm:px-3.5 sm:text-[13px]"
+                className="h-9 shrink-0 gap-1.5 rounded-full border-[var(--grey-200)] bg-[var(--white)] px-3.5 text-[13px] font-semibold whitespace-nowrap text-[var(--grey-800)] hover:bg-[var(--grey-100)] sm:h-10 sm:px-4 sm:text-[14px]"
               >
                 {isSigningIn ? (
                   <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
