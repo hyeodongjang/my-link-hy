@@ -34,7 +34,7 @@ export default async function Image({ params }: ProfileOgImageProps) {
     return new ImageResponse(
       renderProfileOgImage({
         displayName: normalizedName,
-        nickname: `@${normalizedName}`,
+        nickname: normalizedName,
         bio: "MyLink 공개 프로필 페이지에서 다양한 링크와 소셜 채널을 확인해 보세요.",
         avatarDataUrl: null,
         avatarInitials: normalizedName.slice(0, 2).toUpperCase(),
