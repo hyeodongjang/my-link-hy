@@ -1,6 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AccentPreset, ThemePreset } from "@/lib/mylinkStorage";
+import {
+  extractHostname,
+  getGoogleFaviconUrl,
+  resolveBrandLogoKey,
+} from "@/lib/siteLogo";
 
 export const OG_IMAGE_SIZE = {
   width: 1200,
@@ -158,11 +163,12 @@ export function truncateOgText(text: string, maxLength: number): string {
   return `${normalized.slice(0, Math.max(0, maxLength - 1))}…`;
 }
 
-export async function fetchSafeAvatarDataUrl(
-  avatarUrl?: string,
+async function fetchSafeImageDataUrl(
+  imageUrl?: string,
+  timeoutMs = 2000,
 ): Promise<string | null> {
-  if (!avatarUrl) return null;
-  const trimmed = avatarUrl.trim();
+  if (!imageUrl) return null;
+  const trimmed = imageUrl.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith("data:image/")) {
     return trimmed;
@@ -173,7 +179,7 @@ export async function fetchSafeAvatarDataUrl(
 
   try {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 2000);
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     const res = await fetch(trimmed, {
       signal: controller.signal,
       cache: "no-store",
@@ -200,4 +206,26 @@ export async function fetchSafeAvatarDataUrl(
   } catch {
     return null;
   }
+}
+
+export async function fetchSafeAvatarDataUrl(
+  avatarUrl?: string,
+): Promise<string | null> {
+  return fetchSafeImageDataUrl(avatarUrl, 2000);
+}
+
+/**
+ * 12개 주요 브랜드가 아닌 일반 도메인 링크의 Google Favicon PNG를 Data URL로 가져옵니다.
+ * 실패 시 null을 반환해 기본 지구본 아이콘으로 폴백합니다.
+ */
+export async function fetchLinkLogoDataUrl(
+  href: string,
+  emailAddress?: string,
+): Promise<string | null> {
+  if (emailAddress) return null;
+  const hostname = extractHostname(href);
+  if (!hostname) return null;
+  if (resolveBrandLogoKey(hostname)) return null;
+
+  return fetchSafeImageDataUrl(getGoogleFaviconUrl(hostname), 1200);
 }

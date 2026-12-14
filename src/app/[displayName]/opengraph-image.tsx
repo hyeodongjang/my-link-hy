@@ -7,10 +7,14 @@ import {
 import {
   OG_CONTENT_TYPE,
   OG_IMAGE_SIZE,
+  fetchLinkLogoDataUrl,
   fetchSafeAvatarDataUrl,
   loadOgFonts,
 } from "@/lib/og/ogTheme";
-import { renderProfileOgImage } from "@/lib/og/ogTemplates";
+import {
+  getTopClickedLinks,
+  renderProfileOgImage,
+} from "@/lib/og/ogTemplates";
 
 export const alt = "MyLink 공개 프로필";
 export const size = OG_IMAGE_SIZE;
@@ -56,7 +60,17 @@ export default async function Image({ params }: ProfileOgImageProps) {
   const activeSocialCount = socialLinks.filter(
     (social) => social.isActive && social.url.trim().length > 0,
   ).length;
-  const avatarDataUrl = await fetchSafeAvatarDataUrl(profile.avatarUrl);
+  const topLinks = getTopClickedLinks(activeLinks, 2);
+  const [avatarDataUrl, logoEntries] = await Promise.all([
+    fetchSafeAvatarDataUrl(profile.avatarUrl),
+    Promise.all(
+      topLinks.map(async (link) => [
+        link.id,
+        await fetchLinkLogoDataUrl(link.href, link.emailAddress),
+      ] as const),
+    ),
+  ]);
+  const linkLogos = Object.fromEntries(logoEntries);
 
   return new ImageResponse(
     renderProfileOgImage({
@@ -68,6 +82,7 @@ export default async function Image({ params }: ProfileOgImageProps) {
       themePreset: profile.themePreset,
       accentColor: profile.accentColor,
       activeLinks,
+      linkLogos,
       socialCount: activeSocialCount,
     }),
     {
